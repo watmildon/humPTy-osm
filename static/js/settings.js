@@ -38,6 +38,17 @@ const validate = (urls) => {
     return null
 }
 
+// Overpass servers normally expose the query endpoint at .../api/interpreter.
+// Some are set up differently, so this is a warning and does not block saving.
+const unusualUrls = (urls) =>
+    urls.filter((url) => {
+        try {
+            return !new URL(url).pathname.endsWith("/api/interpreter")
+        } catch {
+            return false // reported by validate() on save
+        }
+    })
+
 // Sends the current settings to the Python core.
 export const applySettings = () =>
     call("configure", {
@@ -49,11 +60,24 @@ const modalElement = document.getElementById("settings-modal")
 const form = document.getElementById("settings-form")
 const textarea = form.querySelector("textarea[name=overpass-urls]")
 const errorElement = form.querySelector(".settings-error")
+const warningElement = form.querySelector(".settings-warning")
 const defaultsElement = form.querySelector(".settings-defaults")
+
+const updateWarning = () => {
+    const unusual = unusualUrls(parseUrls(textarea.value))
+    warningElement.innerText =
+        unusual.length > 0
+            ? `Overpass endpoints normally end with /api/interpreter. Check that this is the full address:\n${unusual.join("\n")}`
+            : ""
+    warningElement.classList.toggle("d-none", unusual.length === 0)
+}
+
+textarea.addEventListener("input", updateWarning)
 
 modalElement.addEventListener("show.bs.modal", () => {
     textarea.value = getCustomOverpassUrls().join("\n")
     errorElement.classList.add("d-none")
+    updateWarning()
     defaultsElement.innerText = config.defaultOverpassUrls.join("\n")
 })
 
@@ -82,4 +106,5 @@ form.addEventListener("submit", async (e) => {
 
 form.querySelector(".btn-reset").addEventListener("click", () => {
     textarea.value = ""
+    updateWarning()
 })
