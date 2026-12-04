@@ -177,14 +177,15 @@ await send("Page.navigate", { url: `http://127.0.0.1:${serverPort}/?relation=${r
 await waitFor("relation loaded, editor shown", visible("#view-edit"), 180000)
 await waitFor("route calculated, warnings rendered or finish button shown", `${visible("#view-edit .btn-next")} || document.querySelectorAll("#edit-warnings .warning").length > 0`, 60000)
 
-const summary = await evaluate(`JSON.stringify({
+const summary = await evaluate(`(async () => JSON.stringify({
     tags: [...document.querySelectorAll("#edit-tags tr")].map((tr) => tr.innerText.replace(/\\s+/g, " ")),
     dataAge: document.getElementById("edit-data-age").innerText,
     warnings: [...document.querySelectorAll("#edit-warnings .warning-message")].map((e) => e.innerText),
     canFinish: ${visible("#view-edit .btn-next")},
-    stopMarkers: document.querySelectorAll(".bus-stop-icon").length,
+    stopMarkers: (await import("/static/js/mapView.js")).shownCounts().stops,
+    mapReady: (await import("/static/js/mapView.js")).shownCounts().ready,
     engineStatus: document.getElementById("engine-status").innerText,
-})`)
+}))()`)
 console.log(`     ${summary}`)
 const state = JSON.parse(summary)
 if (state.stopMarkers === 0) await fail("no stop markers on the map")

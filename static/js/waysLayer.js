@@ -1,24 +1,14 @@
 import { updateBusStopsVisibility } from "./busStopsLayer.js"
 import { commit } from "./edits.js"
 import { waysEntry } from "./history.js"
-import { canvasRenderer, map } from "./map.js"
+import { fitToBounds } from "./map.js"
+import { setMapHandlers, showWays } from "./mapView.js"
 import { carryOverMembership, piecesForDraft, piecesFromDraft } from "./wayPieces.js"
 import { showContextMenu, startWay, stopWay } from "./waysEndpoint.js"
 import { requestCalcBusRoute } from "./waysRoute.js"
 
 export let waysData = null
 export let waysRBush = null
-
-map.createPane("nonMemberBuffers").style.zIndex = 394
-map.createPane("memberBuffers").style.zIndex = 395
-map.createPane("nonMemberBuffers2").style.zIndex = 396
-map.createPane("memberBuffers2").style.zIndex = 397
-map.createPane("nonMemberWays").style.zIndex = 398
-map.createPane("memberWays").style.zIndex = 399
-
-const waysLayer = L.layerGroup().addTo(map)
-
-let idGroupMap = new Map()
 
 // What a draft keeps of the ways: { ways, nodes } (see wayPieces.js).
 export const getWaysForDraft = () => piecesForDraft(waysData, [startWay?.id, stopWay?.id])
@@ -90,18 +80,15 @@ function onWaysDataChanged() {
 // Sets the membership of ways ([[id, member]]) and redraws. The route is not
 // recalculated; see edits.js, which calls this for every change by the user.
 export const applyWayMembers = (changes) => {
-    for (const [wayId, member] of changes) {
-        waysData[wayId].member = member
-        removeGroupFromLayers(wayId)
-    }
+    for (const [wayId, member] of changes) waysData[wayId].member = member
 
     refreshWays()
 }
 
+// Shown are the members of the route and the ways connected to them.
 function updateWaysVisibility() {
     if (!waysData) {
-        idGroupMap = new Map()
-        waysLayer.clearLayers()
+        showWays([])
         return
     }
 
@@ -119,128 +106,22 @@ function updateWaysVisibility() {
         }
     }
 
-    for (const wayId of visibleWays) {
-        addWay(waysData[wayId])
-    }
-
-    for (const wayId of idGroupMap.keys()) {
-        if (!visibleWays.has(wayId)) {
-            removeGroupFromLayers(wayId)
-        }
-    }
+    showWays([...visibleWays].map((wayId) => waysData[wayId]))
 }
 
-const addWay = (way) => {
-    if (idGroupMap.has(way.id)) return
-
-    const lineColor = way.member ? "orangered" : "#444"
-    const lineHoverColor = way.member ? "darkred" : "#000"
-    const lineWeight = way.member ? 7 : 5
-    const opacity = way.member ? 1 : 0.55
-
-    const line = L.polyline(way.latLngs, {
-        renderer: canvasRenderer,
-        color: lineColor,
-        opacity: opacity,
-        weight: lineWeight,
-        pane: way.member ? "memberWays" : "nonMemberWays",
-    })
-
-    const buffer = L.polyline(way.latLngs, {
-        renderer: canvasRenderer,
-        color: "transparent",
-        weight: lineWeight + 18,
-        pane: way.member ? "memberBuffers" : "nonMemberBuffers",
-    })
-
-    const buffer2 = L.polyline(way.latLngs, {
-        renderer: canvasRenderer,
-        color: "transparent",
-        weight: lineWeight + 9,
-        pane: way.member ? "memberBuffers2" : "nonMemberBuffers2",
-    })
-
-    if (way.oneway) {
-        line.arrowheads({
-            size: `${Math.min(15, way.length * 0.6)}m`,
-            frequency: way.length > 40 ? "40m" : "endonly",
-            yawn: 40,
-            stroke: false,
-            fill: true,
-            fillColor: lineHoverColor,
-            fillOpacity: opacity,
-        })
-    }
-
-    const group = [line, buffer, buffer2]
-
-    const onClickHandler = () => {
-        if (way.id === startWay.id || way.id === stopWay.id) return
+setMapHandlers({
+    wayClick: (wayId) => {
+        const way = waysData?.[wayId]
+        if (!way || way.id === startWay.id || way.id === stopWay.id) return
 
         commit(waysEntry(way.member ? "Remove way" : "Add way", [way], !way.member))
-    }
-
-    const onMouseOverHandler = () => {
-        line.setStyle({
-            color: lineHoverColor,
-            weight: lineWeight + 2,
-        })
-    }
-
-    const onMouseOutHandler = () => {
-        line.setStyle({
-            color: lineColor,
-            weight: lineWeight,
-        })
-    }
-
-    const onContextMenuHandler = (e) => {
-        showContextMenu(e, way)
-    }
-
-    for (const e of group) {
-        e.on("click", onClickHandler)
-        e.on("mouseover", onMouseOverHandler)
-        e.on("mouseout", onMouseOutHandler)
-
-        if (way.member) e.on("contextmenu", onContextMenuHandler)
-    }
-
-    addGroupToLayers(way.id, group)
-}
+    },
+    wayContextMenu: (wayId, latLng) => {
+        if (waysData?.[wayId]) showContextMenu(latLng, waysData[wayId])
+    },
+})
 
 export const removeMembersList = (wayIds) => {
     const pieces = wayIds.filter((wayId) => wayId !== startWay.id && wayId !== stopWay.id).map((wayId) => waysData[wayId])
     commit(waysEntry(pieces.length === 1 ? "Deselect unused way" : `Deselect ${pieces.length} unused ways`, pieces, false))
-}
-
-const addGroupToLayers = (id, group) => {
-    if (idGroupMap.has(id)) return
-
-    const [line, buffer, buffer2] = group
-
-    waysLayer.addLayer(buffer)
-    waysLayer.addLayer(buffer2)
-    waysLayer.addLayer(line)
-
-    idGroupMap.set(id, group)
-}
-
-const removeGroupFromLayers = (id) => {
-    if (!idGroupMap.has(id)) return
-
-    const [line, buffer, buffer2] = idGroupMap.get(id)
-
-    waysLayer.removeLayer(buffer)
-    waysLayer.removeLayer(buffer2)
-    waysLayer.removeLayer(line)
-
-    idGroupMap.delete(id)
-}
-
-function fitToBounds(bounds) {
-    const southWest = L.latLng(bounds.minlat, bounds.minlon)
-    const northEast = L.latLng(bounds.maxlat, bounds.maxlon)
-    const latLngBounds = L.latLngBounds(southWest, northEast)
-    map.fitBounds(latLngBounds)
 }

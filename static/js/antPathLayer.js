@@ -1,26 +1,10 @@
-import { map } from "./map.js"
-
-let antPath = null
+// The calculated route, drawn over the ways.
+import { showRoute } from "./mapView.js"
 
 export function clearAntPath() {
-    if (antPath) {
-        antPath.removeFrom(map)
-        antPath = null
-    }
+    showRoute(null)
 }
 
 export function processRouteAntPath(route) {
-    clearAntPath()
-
-    antPath = L.polyline
-        .antPath(route.latLngs, {
-            delay: 3500,
-            weight: 4,
-            dashArray: [22, 20],
-            color: "transparent",
-            pulseColor: "#ffffff",
-            opacity: 0.75,
-            interactive: false,
-        })
-        .addTo(map)
+    showRoute(route.latLngs)
 }

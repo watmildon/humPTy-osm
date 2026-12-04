@@ -1,6 +1,19 @@
+// The map itself (MapLibre GL JS): base layers, controls, the address hash, and
+// helpers for moving the view and opening popups. What is drawn on the map is
+// in mapView.js. Elsewhere in the page, positions are [lat, lon], as in the
+// data from the engine; MapLibre wants [lon, lat].
+import * as maplibregl from "../maplibre/maplibre-gl.mjs"
 import { createElementFromHTML } from "./utils.js"
 
-// map
+export const toLngLat = (latLng) => [latLng[1], latLng[0]]
+
+// Zoom levels in the address and in the rest of the page are those of
+// OpenStreetMap's 256 pixel tiles. MapLibre counts in 512 pixel tiles: one less.
+const OSM_ZOOM_OFFSET = 1
+const MAX_TILE_ZOOM = 19
+
+// --- initial view: an openstreetmap-like address hash ---
+
 function getInitialMapView() {
     const hash = window.location.hash
     const hashPattern = /map=(\d+)\/(-?\d+\.\d+)\/(-?\d+\.\d+)/
@@ -15,21 +28,59 @@ function getInitialMapView() {
 
 const [defaultLat, defaultLng, defaultZoom] = getInitialMapView()
 
-export const canvasRenderer = L.canvas({
-    padding: 0,
+// --- base layers ---
+
+const attribution = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+const baseLayers = {
+    OpenStreetMap: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+    "OpenStreetMap DE": "https://tile.openstreetmap.de/{z}/{x}/{y}.png",
+}
+const baseLayerId = (name) => `base ${name}`
+
+const savedBaseLayer = localStorage.getItem("baseLayer")
+let selectedBaseLayer = savedBaseLayer in baseLayers ? savedBaseLayer : "OpenStreetMap"
+
+export const map = new maplibregl.Map({
+    container: "map",
+    style: {
+        version: 8,
+        sources: Object.fromEntries(
+            Object.entries(baseLayers).map(([name, url]) => [
+                baseLayerId(name),
+                { type: "raster", tiles: [url], tileSize: 256, maxzoom: MAX_TILE_ZOOM, attribution },
+            ]),
+        ),
+        layers: Object.keys(baseLayers).map((name) => ({
+            id: baseLayerId(name),
+            type: "raster",
+            source: baseLayerId(name),
+            layout: { visibility: name === selectedBaseLayer ? "visible" : "none" },
+        })),
+    },
+    center: [defaultLng, defaultLat],
+    zoom: defaultZoom - OSM_ZOOM_OFFSET,
+    maxZoom: MAX_TILE_ZOOM + 2 - OSM_ZOOM_OFFSET,
+    // a flat map with north up, as before
+    dragRotate: false,
+    pitchWithRotate: false,
+    touchPitch: false,
+    rollEnabled: false,
+    maxPitch: 0,
 })
 
-export const map = L.map("map", {
-    center: [defaultLat, defaultLng],
-    zoom: defaultZoom,
-    zoomControl: false,
-})
+map.touchZoomRotate.disableRotation()
+map.keyboard.disableRotation()
 
-// openstreetmap-like url hash
+// Resolves when layers can be added.
+export const mapReady = new Promise((resolve) => map.once("load", resolve))
+
+// --- the view ---
+
+const getOsmZoom = () => Math.round(map.getZoom() + OSM_ZOOM_OFFSET)
+
 export function getLocationHash() {
     const center = map.getCenter()
-    const zoom = map.getZoom()
-    return `map=${zoom}/${center.lat.toFixed(6)}/${center.lng.toFixed(6)}`
+    return `map=${getOsmZoom()}/${center.lat.toFixed(6)}/${center.lng.toFixed(6)}`
 }
 
 export const openInOpenStreetMap = (path) => {
@@ -38,86 +89,104 @@ export const openInOpenStreetMap = (path) => {
     window.open(`https://www.openstreetmap.org/${path}#${getLocationHash()}`, "_blank")
 }
 
-function updateUrl() {
+map.on("moveend", () => {
     window.location.hash = getLocationHash()
-}
-
-map.on("moveend", updateUrl)
-map.on("zoomend", updateUrl)
-
-map.on("contextmenu", (e) => {
-    // prevent default right-click context menu from appearing
-    // this is not to hide anything, it's just for convenience
-    e.originalEvent.preventDefault()
 })
 
-// map tiles
-const attribution = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-const baseLayers = {
-    OpenStreetMap: L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-        attribution: attribution,
-        maxZoom: 19,
-    }),
-    "OpenStreetMap DE": L.tileLayer("https://tile.openstreetmap.de/{z}/{x}/{y}.png", {
-        attribution: attribution,
-        maxZoom: 19,
-    }),
+// prevent the browser's right-click menu from appearing over the map
+// this is not to hide anything, it's just for convenience
+map.getContainer().addEventListener("contextmenu", (e) => e.preventDefault())
+
+// Centers the map on a position, at an OpenStreetMap zoom level.
+export const showOnMap = (latLng, osmZoom) => map.jumpTo({ center: toLngLat(latLng), zoom: osmZoom - OSM_ZOOM_OFFSET })
+
+const boundsOf = (latLngs) => {
+    const bounds = new maplibregl.LngLatBounds()
+    for (const latLng of latLngs) bounds.extend(toLngLat(latLng))
+    return bounds
 }
 
-const selectedBaseLayer = localStorage.getItem("baseLayer")
+export const isAnyInView = (latLngs) => {
+    const view = map.getBounds()
+    return latLngs.some((latLng) => view.contains(toLngLat(latLng)))
+}
 
-if (selectedBaseLayer in baseLayers) baseLayers[selectedBaseLayer].addTo(map)
-else baseLayers.OpenStreetMap.addTo(map)
+// Moves the map so that all positions are in view, without zooming in. A short
+// straight slide: the default is a slow flight that zooms out on the way.
+export const moveToShow = (latLngs) => map.fitBounds(boundsOf(latLngs), { maxZoom: map.getZoom(), padding: 60, linear: true, duration: 400 })
 
-L.control.layers(baseLayers).addTo(map)
+// bounds: { minlat, minlon, maxlat, maxlon }. The zoom is a whole number, at
+// which the background tiles are sharp.
+export const fitToBounds = (bounds) => {
+    const camera = map.cameraForBounds(
+        [
+            [bounds.minlon, bounds.minlat],
+            [bounds.maxlon, bounds.maxlat],
+        ],
+        { padding: 20 },
+    )
+    if (camera) map.jumpTo({ center: camera.center, zoom: Math.floor(camera.zoom) })
+}
 
-map.on("baselayerchange", (e) => {
-    localStorage.setItem("baseLayer", e.name)
+// --- popups ---
+
+// A popup with the given HTML at a position. Close it with .remove().
+export const openPopup = (latLng, html, { className = "", closeOnClick = true, offset = 0, anchor } = {}) =>
+    new maplibregl.Popup({ closeButton: false, closeOnClick, className, offset, anchor, maxWidth: "none" })
+        .setLngLat(toLngLat(latLng))
+        .setHTML(html)
+        .addTo(map)
+
+// --- controls ---
+
+const control = (element) => ({
+    onAdd: () => element,
+    onRemove: () => element.remove(),
 })
 
-// map controls
-L.control.zoom({ position: "topright" }).addTo(map)
-L.control.scale().addTo(map)
+// base layer
+const layerSelect = createElementFromHTML(`
+    <div class="maplibregl-ctrl maplibregl-ctrl-group">
+        <select class="form-select form-select-sm border-0" title="Background map" aria-label="Background map"></select>
+    </div>`)
+for (const name of Object.keys(baseLayers)) {
+    const option = document.createElement("option")
+    option.value = name
+    option.innerText = name
+    option.selected = name === selectedBaseLayer
+    layerSelect.firstElementChild.appendChild(option)
+}
+layerSelect.firstElementChild.onchange = (e) => {
+    selectedBaseLayer = e.target.value
+    localStorage.setItem("baseLayer", selectedBaseLayer)
+    for (const name of Object.keys(baseLayers))
+        map.setLayoutProperty(baseLayerId(name), "visibility", name === selectedBaseLayer ? "visible" : "none")
+}
+map.addControl(control(layerSelect), "top-right")
+
+map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right")
+map.addControl(new maplibregl.ScaleControl(), "bottom-left")
 
 // open in openstreetmap
-class OsmButton extends L.Control {
-    onAdd = () => {
-        const div = createElementFromHTML(`
-            <div class="leaflet-bar leaflet-control leaflet-control-custom" title="Open in OpenStreetMap">
-                <a href="javascript:;">
-                    <img src="static/img/brands/openstreetmap.webp" height="24" alt="Open in OpenStreetMap">
-                </a>
-            </div>`)
-
-        div.onclick = () => openInOpenStreetMap()
-
-        return div
-    }
-}
-
-new OsmButton({ position: "topright" }).addTo(map)
+const osmButton = createElementFromHTML(`
+    <div class="maplibregl-ctrl maplibregl-ctrl-group">
+        <button type="button" title="Open in OpenStreetMap" aria-label="Open in OpenStreetMap">
+            <img src="static/img/brands/openstreetmap.webp" height="22" alt="">
+        </button>
+    </div>`)
+osmButton.firstElementChild.onclick = () => openInOpenStreetMap()
+map.addControl(control(osmButton), "top-right")
 
 // data download progress
-class DownloadBar extends L.Control {
-    onAdd = () => {
-        const div = createElementFromHTML(`
-            <div id="download-bar" class="leaflet-bar leaflet-control leaflet-control-custom download-bar d-none">
-                <p class="mb-0">Downloading map data...</p>
-                <div class="progress" style="height:8px">
-                    <div class="progress-bar progress-bar-striped progress-bar-animated" style="width:100%"></div>
-                </div>
-            </div>`)
+const downloadBar = createElementFromHTML(`
+    <div id="download-bar" class="maplibregl-ctrl maplibregl-ctrl-group download-bar d-none">
+        <p class="mb-0">Downloading map data...</p>
+        <div class="progress" style="height:8px">
+            <div class="progress-bar progress-bar-striped progress-bar-animated" style="width:100%"></div>
+        </div>
+    </div>`)
+map.addControl(control(downloadBar), "bottom-right")
 
-        return div
-    }
-}
+export const showDownloadBar = () => downloadBar.classList.remove("d-none")
 
-new DownloadBar({ position: "bottomright" }).addTo(map)
-
-export const showDownloadBar = () => {
-    document.getElementById("download-bar").classList.remove("d-none")
-}
-
-export const hideDownloadBar = () => {
-    document.getElementById("download-bar").classList.add("d-none")
-}
+export const hideDownloadBar = () => downloadBar.classList.add("d-none")

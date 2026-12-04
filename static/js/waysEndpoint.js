@@ -1,11 +1,10 @@
-import { map, openInOpenStreetMap } from "./map.js"
+import { openInOpenStreetMap, openPopup } from "./map.js"
+import { showEndpoints } from "./mapView.js"
 import { commit } from "./edits.js"
 import { endpointEntry } from "./history.js"
 import { findPiece } from "./wayPieces.js"
 import { requestCalcBusRoute } from "./waysRoute.js"
 
-let startMarker = null
-let stopMarker = null
 let popup = null
 
 export let startWay = null
@@ -43,17 +42,6 @@ export function processRelationEndpointData(fetchData, saved = null) {
     }
 }
 
-function createEndpointIcon(iconUrl) {
-    const size = 24
-
-    return L.icon({
-        className: "endpoint-icon",
-        iconUrl: iconUrl,
-        iconSize: [size, size],
-        iconAnchor: [size / 2, size / 2],
-    })
-}
-
 function onEndpointDataChanged() {
     requestCalcBusRoute()
 }
@@ -78,49 +66,28 @@ function setStopMarker(way) {
 }
 
 function placeStartMarker(way) {
-    if (startMarker) {
-        startMarker.removeFrom(map)
-        startMarker = null
-    }
-
     startWay = way
-
-    if (startWay) {
-        startMarker = L.marker(way.midpoint, {
-            icon: createEndpointIcon("static/img/start.webp"),
-            interactive: false,
-        }).addTo(map)
-    }
+    showEndpoints(startWay?.midpoint, stopWay?.midpoint)
 }
 
 function placeStopMarker(way) {
-    if (stopMarker) {
-        stopMarker.removeFrom(map)
-        stopMarker = null
-    }
-
     stopWay = way
-
-    if (stopWay) {
-        stopMarker = L.marker(way.midpoint, {
-            icon: createEndpointIcon("static/img/finish.webp"),
-            interactive: false,
-        }).addTo(map)
-    }
+    showEndpoints(startWay?.midpoint, stopWay?.midpoint)
 }
 
 function clearPopup() {
     if (popup) {
-        popup.removeFrom(map)
+        popup.remove()
         popup = null
     }
 }
 
-export function showContextMenu(e, way) {
+export function showContextMenu(latLng, way) {
     clearPopup()
 
-    popup = L.popup(e.latlng, {
-        content: `
+    popup = openPopup(
+        latLng,
+        `
             <div class="btn-group text-center">
                 <button class="btn btn-sm btn-light d-flex flex-column align-items-center" id="ep-set-start">
                     <img class="mb-1" src="static/img/start.webp" width="24" alt="Start icon">
@@ -135,27 +102,26 @@ export function showContextMenu(e, way) {
                     <div>Inspect</div>
                 </button>
             </div>`,
-        closeButton: false,
-        className: "popup-sm",
-    }).openOn(map)
+        { className: "popup-sm" },
+    )
 
     const setStartButton = document.getElementById("ep-set-start")
     const setStopButton = document.getElementById("ep-set-stop")
     const openOsmButton = document.getElementById("ep-open-osm")
 
     setStartButton.onclick = () => {
-        popup.close()
+        clearPopup()
         commit(endpointEntry("Set start", "start", startWay, way))
     }
 
     setStopButton.onclick = () => {
-        popup.close()
+        clearPopup()
         commit(endpointEntry("Set end", "stop", stopWay, way))
     }
 
     openOsmButton.onclick = () => {
         const id = way.id.split("_")[0]
         openInOpenStreetMap(`way/${id}`)
-        popup.close()
+        clearPopup()
     }
 }

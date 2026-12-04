@@ -22,8 +22,29 @@
   height: 100%;
 }
 
-.popup-sm .leaflet-popup-content {
-  margin: 0;
+.popup-sm .maplibregl-popup-content {
+  padding: 0;
+  border-radius: 12px;
+}
+
+/* the name of a stop, shown while the pointer is over it */
+.map-tooltip {
+  pointer-events: none;
+}
+
+.map-tooltip .maplibregl-popup-content {
+  padding: 2px 8px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.maplibregl-ctrl-group select {
+  cursor: pointer;
+}
+
+.maplibregl-ctrl-group button img {
+  display: block;
+  margin: auto;
 }
 
 .popup-sm .btn {
@@ -307,11 +328,6 @@
 #openOSM {
   top: 10px;
   left: 450px;
-}
-
-.leaflet-div-icon {
-  background: unset;
-  border: unset;
 }
 
 .icon.bus-stop img {

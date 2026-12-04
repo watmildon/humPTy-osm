@@ -4,7 +4,7 @@ import { busStopData, getStopMembers, processBusStopData } from "./busStopsLayer
 import { downloadHistoryData, processRelationDownloadTriggers } from "./downloadTriggers.js"
 import { listDrafts, loadDraft, removeDraft, saveDraft } from "./drafts.js"
 import { editHistory } from "./edits.js"
-import { map } from "./map.js"
+import { showOnMap } from "./map.js"
 import { showMessage } from "./messageBox.js"
 import { createElementFromHTML, escapeHtml, getBusCollectionName } from "./utils.js"
 import { processRelationEndpointData, startWay, stopWay } from "./waysEndpoint.js"
@@ -358,7 +358,7 @@ export const processRouteWarnings = (data) => {
                 // show me
                 const wayId = warning.extra[0]
                 const way = waysData[wayId]
-                map.setView(way.midpoint, 19)
+                showOnMap(way.midpoint, 19)
             }
 
             child.querySelector("button.secondary").onclick = () => {
@@ -384,8 +384,8 @@ export const processRouteWarnings = (data) => {
                 )
 
                 if (stop)
-                    if (stop.platform) map.setView(stop.platform.latLng, 19)
-                    else map.setView(stop.stop.latLng, 19)
+                    if (stop.platform) showOnMap(stop.platform.latLng, 19)
+                    else showOnMap(stop.stop.latLng, 19)
             }
 
             editWarnings.appendChild(child)
@@ -433,7 +433,7 @@ editReloadBtn.onclick = () => {
     editReloadBtn.disabled = true
 
     const defaultInnerText = editReloadBtn.innerText
-    editReloadBtn.innerText = "Reloading..."
+    editReloadBtn.innerText = "Starting over..."
 
     const reloadRelationId = relationId
 

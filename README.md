@@ -58,7 +58,7 @@ Any static file server works. `npm run serve` additionally puts private Overpass
 
 ## Deploy
 
-Publish these to any static host: `index.html`, `config.js`, `LICENSE`, `static/`.
+Publish these to any static host: `index.html`, `config.js`, `LICENSE`, `static/`. The host must serve `.mjs` files as JavaScript (the map library, [MapLibre GL JS](https://maplibre.org/), is in `static/maplibre/` as modules); the common ones do.
 
 Then edit [config.js](config.js):
 
@@ -95,7 +95,7 @@ Things to know:
 | Path | Contents |
 |---|---|
 | `index.html`, `config.js` | The page and its configuration |
-| `static/js/` | The page's scripts. `api.js`, `worker.js`, `auth.js`, `settings.js`, `drafts.js`, `history.js`, `edits.js`, `wayPieces.js` and `app.js` are new; the rest is the original frontend with server calls replaced |
+| `static/js/` | The page's scripts. `api.js`, `worker.js`, `auth.js`, `settings.js`, `drafts.js`, `history.js`, `edits.js`, `wayPieces.js`, `mapView.js` and `app.js` are new, and `map.js` is rewritten for MapLibre. Only `map.js` and `mapView.js` touch the map library: the first sets up the map, the second draws on it and handles clicks; the rest is the original frontend with server calls replaced |
 | `static/js/engine/` | The engine. `engine.js` is the entry point |
 | `tests/` | Tests |
 | `tools/serve.mjs` | A static file server for development |

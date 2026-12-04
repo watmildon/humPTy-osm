@@ -1,5 +1,5 @@
 import { clearBusStopsPopup, showContextMenu } from "./busStopsContext.js"
-import { map } from "./map.js"
+import { setMapHandlers, showStops } from "./mapView.js"
 import { commit } from "./edits.js"
 import { stopEntry } from "./history.js"
 import { getBusCollectionName } from "./utils.js"
@@ -7,9 +7,6 @@ import { waysRBush } from "./waysLayer.js"
 import { requestCalcBusRoute } from "./waysRoute.js"
 
 export let busStopData = null
-
-const inactiveBusStopsLayer = L.layerGroup().addTo(map)
-const activeBusStopsLayer = L.layerGroup().addTo(map)
 
 // The member stops, as "type,id" of the platform (or of the stop when there
 // is no platform).
@@ -69,22 +66,42 @@ function onBusStopDataChanged() {
     requestCalcBusRoute()
 }
 
+// Shown are the member stops, and the others near a member way.
 export function updateBusStopsVisibility() {
-    activeBusStopsLayer.clearLayers()
-    inactiveBusStopsLayer.clearLayers()
+    const shown = []
 
-    if (!(busStopData && waysRBush)) return
+    if (busStopData && waysRBush)
+        for (const [i, busStopCollection] of busStopData.entries()) {
+            const stop = busStopCollection.platform ?? busStopCollection.stop
+            if (!stop) continue
 
-    for (const [i, busStopCollection] of busStopData.entries()) {
-        const name = getBusCollectionName(busStopCollection)
+            if (!stop.member) {
+                const nearby = waysRBush.search({
+                    minX: stop.latLng[0],
+                    minY: stop.latLng[1],
+                    maxX: stop.latLng[0],
+                    maxY: stop.latLng[1],
+                })
 
-        if (busStopCollection.platform) {
-            addBusStopToLayer(i, busStopCollection.platform, name, "platform")
-        } else if (busStopCollection.stop) {
-            addBusStopToLayer(i, busStopCollection.stop, name, "stop")
+                if (nearby.length === 0) continue
+            }
+
+            shown.push({ index: i, latLng: stop.latLng, member: stop.member, name: getBusCollectionName(busStopCollection) })
         }
-    }
+
+    showStops(shown)
 }
+
+setMapHandlers({
+    stopClick: (i) => {
+        const stop = busStopData?.[i]?.platform ?? busStopData?.[i]?.stop
+        if (stop) setMemberState(i, !stop.member)
+    },
+    stopContextMenu: (i, latLng) => {
+        const stop = busStopData?.[i]?.platform ?? busStopData?.[i]?.stop
+        if (stop) showContextMenu(latLng, stop)
+    },
+})
 
 // Sets the membership of stops ([[index in busStopData, member]]). Nothing is
 // redrawn or recalculated; see edits.js, which calls this for every change by
@@ -102,41 +119,4 @@ export const applyStopMembers = (changes) => {
 const setMemberState = (i, member) => {
     const name = busStopData[i].platform?.name || busStopData[i].stop?.name
     commit(stopEntry(`${member ? "Add" : "Remove"} stop${name ? ` ${name}` : ""}`, busStopData[i], member))
-}
-
-function createBusStopIcon(iconUrl, size) {
-    return L.icon({
-        className: "bus-stop-icon",
-        iconUrl: iconUrl,
-        iconSize: [size, size],
-        iconAnchor: [size / 2, size / 2],
-    })
-}
-
-function addBusStopToLayer(i, stop, name, role) {
-    if (!stop.member) {
-        const nearby = waysRBush.search({
-            minX: stop.latLng[0],
-            minY: stop.latLng[1],
-            maxX: stop.latLng[0],
-            maxY: stop.latLng[1],
-        })
-
-        if (nearby.length === 0) return
-    }
-
-    const addToLayer = stop.member ? activeBusStopsLayer : inactiveBusStopsLayer
-
-    const marker = L.marker(stop.latLng, {
-        icon: createBusStopIcon(`static/img/bus_stop_${stop.member ? "on" : "off"}.webp`, stop.member ? 24 : 20),
-        opacity: stop.member ? 1 : 0.8,
-    }).addTo(addToLayer)
-
-    marker.bindTooltip(name, {
-        direction: "top",
-        offset: [0, -10],
-    })
-
-    marker.on("click", () => setMemberState(i, !stop.member))
-    marker.on("contextmenu", (e) => showContextMenu(e, stop))
 }

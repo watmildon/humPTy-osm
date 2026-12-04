@@ -3,7 +3,7 @@
 import { applyStopMembers, busStopData, updateBusStopsVisibility } from "./busStopsLayer.js"
 import { downloadTrigger } from "./downloadTriggers.js"
 import { createHistory, isEmptyEntry, resolveEntry } from "./history.js"
-import { map } from "./map.js"
+import { isAnyInView, moveToShow } from "./map.js"
 import { onUserEdit } from "./menu.js"
 import { setEndpoints, startWay, stopWay } from "./waysEndpoint.js"
 import { applyWayMembers, waysData } from "./waysLayer.js"
@@ -27,10 +27,7 @@ updateButtons()
 
 // Moves the map to a change when none of it is in view.
 const showChange = (points) => {
-    if (points.length === 0) return
-    const view = map.getBounds()
-    if (points.some((point) => view.contains(point))) return
-    map.fitBounds(L.latLngBounds(points), { maxZoom: map.getZoom(), padding: [60, 60] })
+    if (points.length > 0 && !isAnyInView(points)) moveToShow(points)
 }
 
 const apply = (entry, direction, { show }) => {
