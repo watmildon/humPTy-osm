@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <!-- Scripts only from this site: OSM data is shown on this page and the login token is kept in localStorage. -->
+  <meta http-equiv="Content-Security-Policy"
+    content="default-src 'self'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src *; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <title>OSM Relatify | OpenStreetMap public transport made easy</title>
+  <meta name="description"
+    content="OpenStreetMap public transport made easy. OSM Relatify is a user-friendly web editor designed for mapping public transport relations. Currently, only editing existing bus routes is supported.">
+
+  <link rel="icon" sizes="512x512" type="image/png" href="static/img/favicon/512.png">
+  <link rel="icon" sizes="512x512" type="image/webp" href="static/img/favicon/512.webp">
+  <link rel="icon" sizes="256x256" type="image/png" href="static/img/favicon/256.png">
+  <link rel="icon" sizes="256x256" type="image/webp" href="static/img/favicon/256.webp">
+  <link rel="apple-touch-icon" sizes="512x512" type="image/png" href="static/img/favicon/512.png">
+  <link rel="apple-touch-icon" sizes="256x256" type="image/png" href="static/img/favicon/256.png">
+
+  <link rel="stylesheet" href="static/css/bootstrap.min.css" />
+  <link rel="stylesheet" href="static/leaflet/leaflet.css" />
+  <link rel="stylesheet" href="static/css/style.css" />
+
+  <script src="static/js/bootstrap.bundle.min.js"></script>
+</head>
+
+<body>
+
+  <div id="bus-animation" class="d-none">
+    <div class="animation-container">
+      &nbsp;
+      <div class="road"></div>
+      <div class="upper-text">Loading…</div>
+      <div class="animation-bus">
+        <span class="emoji">🚌</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal fade" id="message-modal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+      <div class="modal-content">
+        <div class="modal-header text-white">
+          <h5 class="modal-title fw-bold"></h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="container-full-screen">
+
+    <nav class="navbar navbar-expand-lg py-1">
+      <div class="container-fluid">
+
+        <span class="navbar-brand">
+          <img src="static/img/favicon/256.webp" width="30" class="d-inline-block align-text-top" alt="">
+          <a class="link-dark link-underline-opacity-0" href="./">Relatify</a>
+          <span class="navbar-brand-sub">
+            by
+            <a class="link-dark link-offset-1 link-underline-opacity-25 link-underline-opacity-75-hover"
+              href="https://monicz.dev" target="_blank">
+              Kamil Monicz</a>
+          </span>
+        </span>
+
+        <button class="navbar-toggler" data-bs-toggle="collapse" data-bs-target="#navbar-collapse">
+          <span class="navbar-toggler-icon"></span>
+        </button>
+
+        <div id="navbar-collapse" class="collapse navbar-collapse">
+          <ul class="navbar-nav me-auto">
+            <li class="nav-item">
+              <button class="nav-link" data-bs-toggle="modal" data-bs-target="#settings-modal">Settings</button>
+            </li>
+            <li class="nav-item d-none d-lg-inline">
+              <span class="nav-link px-0">・</span>
+            </li>
+            <li class="nav-item">
+              <button class="nav-link" data-bs-toggle="modal" data-bs-target="#licenses-modal">Licenses</button>
+            </li>
+            <li class="nav-item d-none d-lg-inline">
+              <span class="nav-link px-0">・</span>
+            </li>
+            <li class="nav-item">
+              <a class="nav-link" href="https://monicz.dev/#get-in-touch" target="_blank">Contact</a>
+            </li>
+            <li class="nav-item d-none d-lg-inline">
+              <span class="nav-link px-0">・</span>
+            </li>
+            <li class="nav-item">
+              <a class="nav-link" href="https://monicz.dev/#support-my-work" target="_blank">Donate</a>
+            </li>
+            <li class="nav-item d-none d-lg-inline">
+              <span class="nav-link px-0">・</span>
+            </li>
+            <li class="nav-item">
+              <a class="nav-link" href="https://github.com/Zaczero/osm-relatify/issues" target="_blank">
+                Bug report
+              </a>
+            </li>
+            <li class="nav-item d-none d-lg-inline">
+              <span class="nav-link px-0">・</span>
+            </li>
+            <li class="nav-item">
+              <a class="nav-link" href="https://github.com/Zaczero/osm-relatify" target="_blank">
+                <img class="repo-stars" alt="GitHub Repo stars"
+                  src="https://shields.monicz.dev/github/stars/Zaczero/osm-relatify?style=social">
+              </a>
+            </li>
+          </ul>
+        </div>
+
+        <ul class="navbar-nav ms-auto">
+          <li class="nav-item d-flex align-items-center" id="user-box"></li>
+        </ul>
+
+      </div>
+    </nav>
+
+    <div class="map-wrapper">
+      <div id="map"></div>
+
+      <div id="menu">
+
+        <div class="view" id="view-load">
+          <h5 class="title">
+            Enter a <b>bus/tram/trolleybus route</b> relation ID
+          </h5>
+          <form class="body" id="load-relation-form">
+            <input type="text" class="form-control mb-2" name="relation-id" required>
+            <button type="submit" class="btn btn-load btn-primary w-100">
+              Load
+            </button>
+            <div class="small text-muted mt-2 d-none" id="engine-status"></div>
+          </form>
+        </div>
+
+        <div class="view d-none" id="view-edit">
+          <h5 class="title">
+            Editing relation
+            <b>#<span class="relation-id"></span></b>
+            <a class="relation-url" target="_blank" rel="noopener">🔗</a>
+          </h5>
+          <div class="body">
+            <div class="d-flex justify-content-between mb-2">
+              <button class="btn btn-link btn-back p-0">« Change route</button>
+              <button class="btn btn-link btn-reload p-0">↻ Reload</button>
+            </div>
+
+            <table class="table table-sm table-bordered table-tags mb-2">
+              <tbody id="edit-tags"></tbody>
+            </table>
+
+            <div class="small py-1 px-2 mb-2 d-none" id="edit-data-age"></div>
+
+            <div id="edit-warnings"></div>
+
+            <div class="actions text-end">
+              <button class="btn btn-primary btn-next w-100 d-none">Finish editing</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="view d-none" id="view-submit">
+          <h5 class="title">
+            Route summary
+            <a class="relation-url" target="_blank" rel="noopener">🔗</a>
+          </h5>
+          <div class="body">
+            <button class="btn btn-link btn-back p-0 mb-2">« Go back</button>
+
+            <div class="alert alert-light text-center small py-1 px-2 mb-2">
+              Clicking on the stops doesn't do anything.<br>
+              It's just to help you check the route.
+            </div>
+
+            <div id="route-summary"></div>
+
+            <div class="actions">
+              <div class="mb-1">
+                <button class="btn btn-primary btn-upload w-100">
+                  <img src="static/img/brands/openstreetmap.webp" class="icon" alt="OpenStreetMap logo" height="22">
+                  <span class="upload-label">Upload to OSM</span>
+                </button>
+              </div>
+              <div>
+                <button class="btn btn-sm btn-secondary btn-download w-100">💾 Download .osc</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+  <div class="modal fade" id="settings-modal" tabindex="-1">
+    <div class="modal-dialog">
+      <form class="modal-content" id="settings-form">
+
+        <div class="modal-header">
+          <h5 class="modal-title">Settings</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+
+        <div class="modal-body">
+          <label class="form-label fw-bold" for="settings-overpass-urls">Overpass API endpoints</label>
+          <textarea class="form-control font-monospace small" id="settings-overpass-urls" name="overpass-urls" rows="3"
+            spellcheck="false" placeholder="https://example.org/api/interpreter"></textarea>
+          <div class="form-text">
+            One interpreter URL per line. They are tried in order; the next one is used when a server is
+            unreachable, overloaded or rate limiting. Leave empty to use the default:
+            <pre class="settings-defaults mb-0 mt-1"></pre>
+          </div>
+          <div class="form-text">
+            Queries go straight from your browser to these servers, and the list is stored only in this browser.
+            The server must allow cross-origin requests and should be up to date with OpenStreetMap, because
+            edits are built on its data.
+          </div>
+          <div class="alert alert-danger small py-1 px-2 mt-2 mb-0 d-none settings-error"></div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-link me-auto btn-reset">Use default</button>
+          <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save</button>
+        </div>
+
+      </form>
+    </div>
+  </div>
+
+  <div class="modal fade" id="licenses-modal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-scrollable">
+      <div class="modal-content">
+
+        <div class="modal-header">
+          <h5 class="modal-title">Open Source Licenses — Thank You!</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+
+        <div class="modal-body">
+
+          <p>Below is a list of open source projects used in this application:</p>
+
+          <table class="table table-bordered">
+            <thead>
+              <tr>
+                <th scope="col">Project Name</th>
+                <th scope="col">License</th>
+              </tr>
+            </thead>
+            <tbody>
+
+              <tr>
+                <td>
+                  <pre><a href="https://github.com/Zaczero/osm-relatify" target="_blank">osm-relatify</a></pre>
+                </td>
+                <td>
+                  <pre><a href="https://github.com/Zaczero/osm-relatify/blob/main/LICENSE" target="_blank">AGPL-3.0</a></pre>
+                </td>
+              </tr>
+
+              <tr>
+                <td>
+                  <pre><a href="https://getbootstrap.com/" target="_blank">Bootstrap</a></pre>
+                </td>
+                <td>
+                  <pre><a href="https://github.com/twbs/bootstrap/blob/main/LICENSE" target="_blank">MIT</a></pre>
+                </td>
+              </tr>
+
+              <tr>
+                <td>
+                  <pre><a href="https://leafletjs.com/" target="_blank">Leaflet</a></pre>
+                </td>
+                <td>
+                  <pre><a href="https://github.com/Leaflet/Leaflet/blob/main/LICENSE" target="_blank">BSD 2-Clause</a></pre>
+                </td>
+              </tr>
+
+              <tr>
+                <td>
+                  <pre><a href="https://rubenspgcavalcante.github.io/leaflet-ant-path/" target="_blank">Leaflet Ant Path</a></pre>
+                </td>
+                <td>
+                  <pre><a href="https://github.com/rubenspgcavalcante/leaflet-ant-path/blob/master/LICENSE" target="_blank">MIT</a></pre>
+                </td>
+              </tr>
+
+              <tr>
+                <td>
+                  <pre><a href="https://github.com/slutske22/leaflet-arrowheads" target="_blank">Leaflet Arrowheads</a></pre>
+                </td>
+                <td>
+                  <pre><a href="https://github.com/slutske22/leaflet-arrowheads/blob/master/LICENSE" target="_blank">MIT</a></pre>
+                </td>
+              </tr>
+
+              <tr>
+                <td>
+                  <pre><a href="https://github.com/makinacorpus/Leaflet.GeometryUtil" target="_blank">Leaflet GeometryUtil</a></pre>
+                </td>
+                <td>
+                  <pre><a href="https://github.com/makinacorpus/Leaflet.GeometryUtil/blob/master/LICENSE" target="_blank">BSD 3-Clause</a></pre>
+                </td>
+              </tr>
+
+              <tr>
+                <td>
+                  <pre><a href="https://github.com/mourner/rbush" target="_blank">RBush</a></pre>
+                </td>
+                <td>
+                  <pre><a href="https://github.com/mourner/rbush/blob/master/LICENSE" target="_blank">MIT</a></pre>
+                </td>
+              </tr>
+
+              <tr>
+                <td>
+                  <pre><a href="https://pyodide.org/" target="_blank">Pyodide</a></pre>
+                </td>
+                <td>
+                  <pre><a href="https://github.com/pyodide/pyodide/blob/main/LICENSE" target="_blank">MPL-2.0</a></pre>
+                </td>
+              </tr>
+
+              <tr>
+                <td>
+                  <pre><a href="https://www.python.org/" target="_blank">Python</a></pre>
+                </td>
+                <td>
+                  <pre><a href="https://docs.python.org/3/license.html" target="_blank">PSF-2.0</a></pre>
+                </td>
+              </tr>
+
+              <tr>
+                <td>
+                  <pre><a href="https://github.com/martinblech/xmltodict" target="_blank">xmltodict</a></pre>
+                </td>
+                <td>
+                  <pre><a href="https://github.com/martinblech/xmltodict/blob/master/LICENSE" target="_blank">MIT</a></pre>
+                </td>
+              </tr>
+
+            </tbody>
+          </table>
+
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+  <script src="static/leaflet/leaflet.js"></script>
+  <script src="static/leaflet/leaflet.geometryutil.min.js"></script>
+  <script src="static/leaflet/leaflet-arrowheads.min.js"></script>
+  <script src="static/leaflet/leaflet-ant-path.js"></script>
+  <script src="static/rbush/rbush.min.js"></script>
+  <script src="static/js/app.js" type="module"></script>
+
+</body>
+
+</html>

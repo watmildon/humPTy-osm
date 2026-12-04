@@ -114,7 +114,7 @@ function addBusStopToLayer(i, stop, name, role) {
     const addToLayer = stop.member ? activeBusStopsLayer : inactiveBusStopsLayer
 
     const marker = L.marker(stop.latLng, {
-        icon: createBusStopIcon(`/static/img/bus_stop_${stop.member ? "on" : "off"}.webp`, stop.member ? 24 : 20),
+        icon: createBusStopIcon(`static/img/bus_stop_${stop.member ? "on" : "off"}.webp`, stop.member ? 24 : 20),
         opacity: stop.member ? 1 : 0.8,
     }).addTo(addToLayer)
 
