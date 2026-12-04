@@ -1,11 +1,15 @@
 // End-to-end smoke test in a real browser (headless Chrome or Edge), using the
 // DevTools protocol directly so that no test framework is needed.
 //
-//   node tests/browser_smoke.mjs [relation id] [screenshot path]
+//   node tests/browser_smoke.mjs [--postpass] [relation id] [screenshot path]
 //
 // It starts the development server, loads a relation, waits for the route to
 // be calculated, opens the summary and builds the .osc file. This talks to the
-// real OpenStreetMap API and to the configured Overpass server.
+// real OpenStreetMap API and to the configured Overpass server. With
+// --postpass it first sets "Download from" to Postpass in Settings, and talks
+// to the Postpass server in config.js instead of Overpass.
+//
+// SMOKE_SERVER_PORT and SMOKE_DEBUG_PORT change the two local ports it uses.
 
 import { spawn } from "node:child_process"
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
@@ -14,10 +18,12 @@ import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..")
-const relationId = process.argv[2] ?? "4748655"
-const screenshotPath = process.argv[3]
-const serverPort = 8765
-const debugPort = 9333
+const args = process.argv.slice(2).filter((arg) => !arg.startsWith("--"))
+const usePostpass = process.argv.includes("--postpass")
+const relationId = args[0] ?? "4748655"
+const screenshotPath = args[1]
+const serverPort = Number(process.env.SMOKE_SERVER_PORT ?? 8765)
+const debugPort = Number(process.env.SMOKE_DEBUG_PORT ?? 9333)
 
 const browserPath = [
     process.env.BROWSER_PATH,
@@ -150,6 +156,22 @@ process.on("unhandledRejection", async (error) => {
 
 await send("Runtime.enable")
 await send("Page.enable")
+
+if (usePostpass) {
+    // through the Settings dialog, the way a visitor does it
+    await send("Page.navigate", { url: `http://127.0.0.1:${serverPort}/` })
+    await waitFor("page ready", `document.getElementById("engine-status")?.innerText === ""`, 180000)
+    await evaluate(`
+        bootstrap.Modal.getOrCreateInstance(document.getElementById("settings-modal")).show()
+        const select = document.querySelector("#settings-form select[name=download-source]")
+        select.value = "postpass"
+        select.dispatchEvent(new Event("change"))
+        if (document.querySelector("#settings-form [data-source=postpass]").classList.contains("d-none")) throw new Error("the Postpass endpoint field is hidden")
+        document.querySelector("#settings-form button[type=submit]").click()
+    `)
+    await waitFor("Postpass turned on in Settings", `localStorage.getItem("relatify.downloadSource") === "postpass" && !document.querySelector("#settings-modal.show")`, 10000)
+}
+
 await send("Page.navigate", { url: `http://127.0.0.1:${serverPort}/?relation=${relationId}&load=1` })
 
 await waitFor("relation loaded, editor shown", visible("#view-edit"), 180000)
@@ -166,6 +188,8 @@ const summary = await evaluate(`JSON.stringify({
 console.log(`     ${summary}`)
 const state = JSON.parse(summary)
 if (state.stopMarkers === 0) await fail("no stop markers on the map")
+if (usePostpass !== state.dataAge.includes("Postpass"))
+    await fail(`expected data from ${usePostpass ? "Postpass" : "Overpass"}, the page says "${state.dataAge}"`)
 
 if (screenshotPath) {
     await sleep(1500) // let map tiles arrive

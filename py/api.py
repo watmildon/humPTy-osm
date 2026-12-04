@@ -12,6 +12,7 @@ from errors import ApiError, HttpStatusError, NetworkError
 from models.fetch_relation import FetchRelation, assign_none_members, find_start_stop_ways
 from openstreetmap import OpenStreetMap
 from overpass import Overpass
+from postpass import Postpass
 from purelib.ttl_cache import clear_all_caches
 from relation_builder import build_osm_change, get_relation_members, sort_and_upgrade_members
 from route_warnings import check_for_issues
@@ -28,7 +29,13 @@ from utils import print_run_time
 
 _OSM = OpenStreetMap()
 _OVERPASS = Overpass()
-_SETTINGS = {'website': ''}
+_POSTPASS = Postpass(_OSM)
+_SETTINGS = {'website': '', 'usePostpass': False}
+
+
+def _source() -> Overpass:
+    """Where map data is downloaded from: the "Download from" choice in Settings."""
+    return _POSTPASS if _SETTINGS['usePostpass'] else _OVERPASS
 
 
 def get_route_type(tags: dict[str, str]) -> str | None:
@@ -50,15 +57,28 @@ async def configure(model: dict) -> dict:
     if tuple(u.strip() for u in urls if u and u.strip()) != _OVERPASS.urls:
         _OVERPASS.set_urls(urls)
         clear_all_caches()
+
+    use_postpass = bool(model.get('usePostpass', False))
+    postpass_url = _POSTPASS.url
+    _POSTPASS.set_url(model.get('postpassUrl'))
+    if use_postpass != _SETTINGS['usePostpass'] or postpass_url != _POSTPASS.url:
+        _SETTINGS['usePostpass'] = use_postpass
+        clear_all_caches()
+
     _SETTINGS['website'] = model.get('website') or ''
-    return {'overpassEndpoints': len(_OVERPASS.urls), 'createdBy': config.CREATED_BY}
+    return {
+        'overpassEndpoints': len(_OVERPASS.urls),
+        'dataSource': _source().name,
+        'createdBy': config.CREATED_BY,
+    }
 
 
 async def query(model: dict) -> dict:
     fetch_relation, relation_version = await _query(model)
     result = to_jsonable(fetch_relation)
     # Not part of the original response: lets the page warn about stale data.
-    result['overpassTimestamp'] = _OVERPASS.last_timestamp
+    result['overpassTimestamp'] = _source().last_timestamp
+    result['dataSource'] = _source().name
     # Not part of the original response: saved drafts record it, so the page
     # can tell when the relation was changed on OpenStreetMap after a draft.
     result['relationVersion'] = relation_version
@@ -102,7 +122,7 @@ async def _query(model: dict) -> tuple[FetchRelation, int | None]:
         if route_type is None:
             raise ApiError(400, 'Relation must be a PTv2 bus/tram/trolleybus route')
 
-        bounds, download_hist, download_triggers, ways, id_map, bus_stop_collections = await _OVERPASS.query_relation(
+        bounds, download_hist, download_triggers, ways, id_map, bus_stop_collections = await _source().query_relation(
             relation_id=relation_id,
             download_hist=download_hist,
             download_targets=download_targets,
@@ -200,7 +220,7 @@ async def download_osm_change(model: dict) -> str:
     route = final_route_from_dict(model['route'])
 
     with print_run_time('Building OSM change'):
-        return await build_osm_change(relation_id, route, include_changeset_id=False, overpass=_OVERPASS, osm=_OSM)
+        return await build_osm_change(relation_id, route, include_changeset_id=False, overpass=_source(), osm=_OSM)
 
 
 async def upload_osm(model: dict):
@@ -214,7 +234,7 @@ async def upload_osm(model: dict):
 
     with print_run_time('Building OSM change'):
         osm_change = await build_osm_change(
-            relation_id, route, include_changeset_id=True, overpass=_OVERPASS, osm=_OSM
+            relation_id, route, include_changeset_id=True, overpass=_source(), osm=_OSM
         )
 
     osm = OpenStreetMap(access_token=access_token)
@@ -264,6 +284,13 @@ def _describe_http_error(e: HttpStatusError) -> str:
                 'Try again later, or set a different Overpass endpoint in Settings.'
             )
         return f'The Overpass server rejected the request ({e.status_code}).'
+    if e.service == 'Postpass':
+        turn_off = 'Try again later, or set "Download from" to Overpass in Settings.'
+        if e.status_code == 400:
+            # the database's own message; the server sometimes sends it twice
+            reason = ' '.join(dict.fromkeys(line.strip() for line in e.text.splitlines() if line.strip()))[:300]
+            return 'The Postpass server rejected the query (400).' + (f' {reason}.' if reason else '') + f' {turn_off}'
+        return f'The Postpass server is overloaded or unavailable ({e.status_code}). {turn_off}'
     detail = e.text.strip()[:500]
     return f'{e.service} responded with status {e.status_code}.' + (f' {detail}' if detail else '')
 
@@ -274,6 +301,11 @@ def _describe_network_error(e: NetworkError) -> str:
         message += (
             ' If you set a custom Overpass endpoint, check the URL, that it allows cross-origin requests,'
             ' and that it is served over https when this page is.'
+        )
+    if e.service == 'Postpass':
+        message += (
+            ' If you set a custom Postpass endpoint, check the URL and that it allows cross-origin requests.'
+            ' Or set "Download from" to Overpass in Settings.'
         )
     return message
 

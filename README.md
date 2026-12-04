@@ -10,6 +10,7 @@ Status: an early port. Loading, editing, route calculation and `.osc` export are
 
 - **Overpass endpoints are a user setting.** Settings takes a list of interpreter URLs, stored in the browser. They are tried in order, moving on when a server is unreachable, overloaded or rate limiting.
 - **Overpass failures are explained** (rate limited, overloaded, unreachable) instead of surfacing as a 500 error.
+- **Postpass can replace Overpass.** With "Download from" set to Postpass in Settings, a [Postpass](https://github.com/woodpeck/postpass) server is asked only which roads, stops and stop areas are in the area. Those objects are then downloaded from the OpenStreetMap API and filtered again on their current tags, so everything shown is current. See [Postpass](#postpass) for the details.
 - **Data age is shown.** Edits are built on Overpass data, so the editor shows how old that data is and warns when it is more than 30 minutes behind.
 - **Unsaved changes are kept in the browser.** Every change is saved to `localStorage` straight away, one draft per relation, so it survives the login redirect, a reload, a crash or a power cut. Loading the relation again restores it on fresh data; the load screen lists the drafts, and the editor warns when the relation has changed on OpenStreetMap since. A draft is removed when it is uploaded or discarded.
 - **Login is only needed to upload.** Loading, editing and downloading an `.osc` file work without an account. Login uses OAuth 2 with PKCE; there is no client secret.
@@ -44,7 +45,26 @@ Then edit [config.js](config.js):
 2. **`repositoryUrl`**: where the source of your deployment lives. The licence (AGPL-3.0) requires offering the source to users.
 3. **`defaultOverpassUrls`**: the endpoints used until a visitor sets their own. Anything listed here is public.
 
-A custom Overpass endpoint must send CORS headers, be served over https when the site is, and be kept up to date with OpenStreetMap.
+4. **`defaultPostpassUrl`**: the Postpass interpreter used until a visitor sets their own.
+
+A custom Overpass or Postpass endpoint must send CORS headers, be served over https when the site is, and be kept up to date with OpenStreetMap.
+
+## Postpass
+
+Overpass is the default. Settings has a "Download from" choice, and a field for a Postpass endpoint other than the default. With Postpass selected, loading a relation works like this ([py/postpass.py](py/postpass.py)):
+
+1. The relation and its member ways come from the OpenStreetMap API, which gives the area to download.
+2. Three SQL queries ask Postpass for ids only: the ways a bus or tram can use, the objects that may be stops or platforms, and the stop areas they belong to.
+3. Those ways, nodes and relations are downloaded from the OpenStreetMap API in batches of 500, four requests at a time. Deleted objects are dropped, and the same rules as for Overpass are applied to the current tags.
+
+When a way is split, the other relations it belongs to are read from the OpenStreetMap API directly, not from Postpass.
+
+Things to know:
+
+- A long route in a city makes around a hundred requests to the OpenStreetMap API and downloads about as much data as the Overpass query would.
+- Roads and stops created after the Postpass timestamp are missing until Postpass catches up, usually a few minutes. The editor shows that timestamp.
+- A stop area is found through members tagged as public transport or railway objects. One with no such member inside the downloaded area is not found.
+- The public server at postpass.geofabrik.de is run by Geofabrik on a best-effort basis. Read its terms before pointing a busy site at it.
 
 ## Layout
 
@@ -66,6 +86,7 @@ After adding or removing a file in `py/`, update `py/manifest.json`; `npm test` 
 python -m unittest discover -s tests   # unit tests, no packages needed
 npm test                               # the core inside Pyodide, under Node
 node tests/browser_smoke.mjs           # the whole page in headless Chrome or Edge
+node tests/browser_smoke.mjs --postpass   # the same, downloading with Postpass
 ```
 
 `npm test` and the parity check below need recorded data first:

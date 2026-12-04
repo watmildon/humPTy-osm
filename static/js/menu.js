@@ -261,7 +261,9 @@ export const processFetchRelationData = (data, draft = null) => {
     saveCurrentDraft()
 }
 
-// Edits are built on the Overpass data, so warn when the server is behind.
+// Edits are built on the downloaded data, so warn when the server is behind.
+// With Postpass the objects themselves are current; only the list of which
+// objects to download can be behind.
 const processDataAge = (data) => {
     const timestamp = data.overpassTimestamp ? Date.parse(data.overpassTimestamp) : Number.NaN
     if (Number.isNaN(timestamp)) {
@@ -273,9 +275,14 @@ const processDataAge = (data) => {
     const stale = minutes > 30
     const age = minutes < 120 ? `${minutes} min` : `${Math.round(minutes / 60)} hours`
 
-    editDataAge.innerText = stale
-        ? `⚠️ The Overpass data is ${age} old. Recent map changes are missing, and uploading may undo or conflict with them.`
-        : `Overpass data: ${age} old`
+    if (data.dataSource === "Postpass")
+        editDataAge.innerText = stale
+            ? `⚠️ The Postpass index is ${age} old. Roads and stops added since then are missing. Everything shown is current OpenStreetMap data.`
+            : `Postpass index: ${age} old, objects downloaded live from OpenStreetMap`
+    else
+        editDataAge.innerText = stale
+            ? `⚠️ The Overpass data is ${age} old. Recent map changes are missing, and uploading may undo or conflict with them.`
+            : `Overpass data: ${age} old`
     editDataAge.classList.remove("d-none")
     editDataAge.classList.toggle("alert", stale)
     editDataAge.classList.toggle("alert-warning", stale)

@@ -137,6 +137,7 @@ def normalize(name: str, value):
         return value
     if name.startswith(('query', 'merge')):
         value = dict(value)
+        value.pop('dataSource', None)  # added by the port
         value.pop('overpassTimestamp', None)  # added by the port
         value.pop('relationVersion', None)  # added by the port
         # the session is random, and cells come out of a set

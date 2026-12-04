@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Literal
@@ -5,11 +6,37 @@ from typing import Literal
 import xmltodict
 
 import net
-from config import CHANGESET_ID_PLACEHOLDER, OSM_API_URL, TAG_MAX_LENGTH
+from config import (
+    CHANGESET_ID_PLACEHOLDER,
+    OSM_API_URL,
+    OSM_MULTI_FETCH_CONCURRENCY,
+    OSM_MULTI_FETCH_SIZE,
+    TAG_MAX_LENGTH,
+)
 from purelib.ttl_cache import async_ttl_cache
 from utils import ensure_list
 
 _SERVICE = 'OpenStreetMap'
+
+
+async def gather_limited(calls: list) -> list:
+    """Like asyncio.gather() for zero-argument coroutine functions, with at most
+    OSM_MULTI_FETCH_CONCURRENCY of them running at a time."""
+    results = [None] * len(calls)
+    queue = iter(enumerate(calls))
+
+    async def worker() -> None:
+        for i, call in queue:
+            results[i] = await call()
+
+    workers = [asyncio.ensure_future(worker()) for _ in range(min(OSM_MULTI_FETCH_CONCURRENCY, len(calls)))]
+    try:
+        await asyncio.gather(*workers)
+    except BaseException:
+        for w in workers:
+            w.cancel()
+        raise
+    return results
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -51,6 +78,60 @@ class OpenStreetMap:
             return r.json()['elements']
         else:
             return ensure_list(xmltodict.parse(r.text)['osm'][elements_type[:-1]])
+
+    # --- bulk reads, used by the Postpass download mode ---
+
+    async def _fetch_batch(self, elements_type: str, element_ids: list[int]) -> list[dict]:
+        r = await self._request(
+            'GET',
+            f'/0.6/{elements_type}.json',
+            params={elements_type: ','.join(map(str, element_ids))},
+            timeout=60,
+        )
+        if r.status_code == 404:
+            # One unknown id fails the whole call: narrow it down and drop that id.
+            if len(element_ids) == 1:
+                return []
+            middle = len(element_ids) // 2
+            return [
+                *await self._fetch_batch(elements_type, element_ids[:middle]),
+                *await self._fetch_batch(elements_type, element_ids[middle:]),
+            ]
+        r.raise_for_status()
+        return r.json()['elements']
+
+    async def fetch_elements(
+        self,
+        elements_type: Literal['nodes', 'ways', 'relations'],
+        element_ids: Iterable[int],
+    ) -> dict[int, dict]:
+        """Current versions of many elements, by id. Deleted and unknown ids are left out."""
+        ids = sorted(set(element_ids))
+        batches = [ids[i : i + OSM_MULTI_FETCH_SIZE] for i in range(0, len(ids), OSM_MULTI_FETCH_SIZE)]
+        results = await gather_limited([lambda batch=batch: self._fetch_batch(elements_type, batch) for batch in batches])
+        return {e['id']: e for elements in results for e in elements if e.get('visible', True)}
+
+    async def get_relation_full(self, relation_id: int) -> list[dict] | None:
+        """A relation with its members and the nodes of its member ways; None if it is gone."""
+        r = await self._request('GET', f'/0.6/relation/{relation_id}/full.json', timeout=60)
+        if r.status_code in (404, 410):
+            return None
+        r.raise_for_status()
+        return r.json()['elements']
+
+    async def get_way_relations_xml(self, way_id: int) -> str:
+        """The relations a way is a member of, as OSM XML."""
+        r = await self._request('GET', f'/0.6/way/{way_id}/relations')
+        r.raise_for_status()
+        return r.text
+
+    async def get_ways_xml(self, way_ids: Iterable[int]) -> str | None:
+        """Ways as OSM XML; None if any of them does not exist."""
+        r = await self._request('GET', '/0.6/ways', params={'ways': ','.join(map(str, way_ids))})
+        if r.status_code == 404:
+            return None
+        r.raise_for_status()
+        return r.text
 
     async def get_authorized_user(self) -> dict:
         r = await self._request('GET', '/0.6/user/details.json')

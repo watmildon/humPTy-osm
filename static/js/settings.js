@@ -2,6 +2,8 @@ import { config } from "../../config.js"
 import { call } from "./api.js"
 
 const STORAGE_KEY = "relatify.overpassUrls"
+const SOURCE_STORAGE_KEY = "relatify.downloadSource"
+const POSTPASS_STORAGE_KEY = "relatify.postpassUrl"
 
 const parseUrls = (text) =>
     text
@@ -49,10 +51,31 @@ const unusualUrls = (urls) =>
         }
     })
 
+// Where map data is downloaded from: "overpass" (the default) or "postpass".
+export const getDownloadSource = () => {
+    try {
+        return localStorage.getItem(SOURCE_STORAGE_KEY) === "postpass" ? "postpass" : "overpass"
+    } catch {
+        return "overpass"
+    }
+}
+
+export const getCustomPostpassUrl = () => {
+    try {
+        return (localStorage.getItem(POSTPASS_STORAGE_KEY) ?? "").trim()
+    } catch {
+        return ""
+    }
+}
+
+export const getPostpassUrl = () => getCustomPostpassUrl() || config.defaultPostpassUrl
+
 // Sends the current settings to the Python core.
 export const applySettings = () =>
     call("configure", {
         overpassUrls: getOverpassUrls(),
+        usePostpass: getDownloadSource() === "postpass",
+        postpassUrl: getPostpassUrl(),
         website: window.location.origin + window.location.pathname,
     })
 
@@ -61,31 +84,48 @@ const form = document.getElementById("settings-form")
 const textarea = form.querySelector("textarea[name=overpass-urls]")
 const errorElement = form.querySelector(".settings-error")
 const warningElement = form.querySelector(".settings-warning")
-const defaultsElement = form.querySelector(".settings-defaults")
+const sourceSelect = form.querySelector("select[name=download-source]")
+const postpassInput = form.querySelector("input[name=postpass-url]")
+const sourceSections = form.querySelectorAll(".settings-source")
+
+// Only the endpoints of the selected source are shown.
+const updateSource = () => {
+    for (const section of sourceSections) section.classList.toggle("d-none", section.dataset.source !== sourceSelect.value)
+    updateWarning()
+}
 
 const updateWarning = () => {
-    const unusual = unusualUrls(parseUrls(textarea.value))
+    const postpass = sourceSelect.value === "postpass"
+    const unusual = unusualUrls(postpass ? parseUrls(postpassInput.value) : parseUrls(textarea.value))
     warningElement.innerText =
         unusual.length > 0
-            ? `Overpass endpoints normally end with /api/interpreter. Check that this is the full address:\n${unusual.join("\n")}`
+            ? `${postpass ? "Postpass" : "Overpass"} endpoints normally end with /api/interpreter. Check that this is the full address:\n${unusual.join("\n")}`
             : ""
     warningElement.classList.toggle("d-none", unusual.length === 0)
 }
 
+sourceSelect.addEventListener("change", updateSource)
 textarea.addEventListener("input", updateWarning)
+postpassInput.addEventListener("input", updateWarning)
 
 modalElement.addEventListener("show.bs.modal", () => {
+    sourceSelect.value = getDownloadSource()
     textarea.value = getCustomOverpassUrls().join("\n")
+    postpassInput.value = getCustomPostpassUrl()
+    postpassInput.placeholder = config.defaultPostpassUrl
     errorElement.classList.add("d-none")
-    updateWarning()
-    defaultsElement.innerText = config.defaultOverpassUrls.join("\n")
+    form.querySelector("[data-default=overpass]").innerText = config.defaultOverpassUrls.join("\n")
+    form.querySelector("[data-default=postpass]").innerText = config.defaultPostpassUrl
+    updateSource()
 })
 
 form.addEventListener("submit", async (e) => {
     e.preventDefault()
 
     const urls = parseUrls(textarea.value)
-    const problem = validate(urls)
+    const postpassUrls = parseUrls(postpassInput.value)
+    const problem =
+        validate(urls) ?? validate(postpassUrls) ?? (postpassUrls.length > 1 ? "Enter a single Postpass endpoint." : null)
     if (problem) {
         errorElement.innerText = problem
         errorElement.classList.remove("d-none")
@@ -95,6 +135,12 @@ form.addEventListener("submit", async (e) => {
     if (urls.length > 0) localStorage.setItem(STORAGE_KEY, urls.join("\n"))
     else localStorage.removeItem(STORAGE_KEY)
 
+    if (postpassUrls.length > 0) localStorage.setItem(POSTPASS_STORAGE_KEY, postpassUrls[0])
+    else localStorage.removeItem(POSTPASS_STORAGE_KEY)
+
+    if (sourceSelect.value === "postpass") localStorage.setItem(SOURCE_STORAGE_KEY, "postpass")
+    else localStorage.removeItem(SOURCE_STORAGE_KEY)
+
     try {
         await applySettings()
         bootstrap.Modal.getInstance(modalElement).hide()
@@ -102,9 +148,4 @@ form.addEventListener("submit", async (e) => {
         errorElement.innerText = error.detail ?? String(error)
         errorElement.classList.remove("d-none")
     }
-})
-
-form.querySelector(".btn-reset").addEventListener("click", () => {
-    textarea.value = ""
-    updateWarning()
 })

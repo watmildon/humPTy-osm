@@ -12,6 +12,10 @@ export const config = {
     // Used until the visitor sets their own in Settings. Tried in order.
     defaultOverpassUrls: ["https://overpass-api.de/api/interpreter"],
 
+    // Postpass interpreter, used when the visitor picks Postpass under
+    // "Download from" in Settings, until they set their own there.
+    defaultPostpassUrl: "https://postpass.geofabrik.de/api/interpreter",
+
     // Where the Python runtime is loaded from. To self-host it, copy the files
     // from the "pyodide" npm package next to this page and point this at them.
     pyodideBaseUrl: "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/",

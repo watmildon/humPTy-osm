@@ -148,39 +148,39 @@ def build_parents_query(way_ids: Iterable[int], timeout: int) -> str:
     )
 
 
+ROUTABLE_HIGHWAY = frozenset((
+    'residential',
+    'service',
+    'unclassified',
+    'tertiary',
+    'tertiary_link',
+    'secondary',
+    'secondary_link',
+    'primary',
+    'primary_link',
+    'living_street',
+    'trunk',
+    'trunk_link',
+    'motorway',
+    'motorway_link',
+    'motorway_junction',
+    'road',
+    'busway',
+    'bus_guideway',
+))
+# routable only when buses are explicitly allowed
+ROUTABLE_HIGHWAY_DESIGNATED = frozenset(('pedestrian',))
+# not routable unless buses are explicitly allowed
+NON_ROUTABLE_SERVICE = frozenset(('driveway', 'parking_aisle', 'alley', 'emergency_access'))
+
+
 def is_routable(tags: dict[str, str], route_type: str) -> bool:
     if route_type == 'bus':
-        highway_valid = tags['highway'] in {
-            'residential',
-            'service',
-            'unclassified',
-            'tertiary',
-            'tertiary_link',
-            'secondary',
-            'secondary_link',
-            'primary',
-            'primary_link',
-            'living_street',
-            'trunk',
-            'trunk_link',
-            'motorway',
-            'motorway_link',
-            'motorway_junction',
-            'road',
-            'busway',
-            'bus_guideway',
-        }
+        highway_valid = tags['highway'] in ROUTABLE_HIGHWAY
 
-        highway_designated_valid = tags['highway'] in {
-            'pedestrian',
-        }
+        highway_designated_valid = tags['highway'] in ROUTABLE_HIGHWAY_DESIGNATED
 
-        service_valid = tags.get('service', 'no') not in {
-            'driveway',
-            'parking_aisle',
-            'alley',
-            'emergency_access',
-        }
+        service_valid = tags.get('service', 'no') not in NON_ROUTABLE_SERVICE
 
         access_designated = False
         access_valid = True
@@ -436,6 +436,8 @@ _RETRYABLE_STATUS = frozenset((408, 429, 500, 502, 503, 504))
 
 
 class Overpass:
+    name = 'Overpass'
+
     def __init__(self):
         self.urls: tuple[str, ...] = (DEFAULT_OVERPASS_API_INTERPRETER,)
         # timestamp_osm_base of the most recent JSON response
@@ -500,6 +502,27 @@ class Overpass:
         elements: list[dict] = data['elements']
         return split_by_count(elements)
 
+    # The two methods below are the data source: postpass.py overrides them.
+
+    async def _query_relation_way_bounds(self, relation_id: int) -> list[dict]:
+        """The relation's member ways, as dicts with 'id' and 'bounds'."""
+        timeout = 60
+        query = build_bb_query(relation_id, timeout)
+        data = await self._post(query, timeout * 2)
+        return data['elements']
+
+    async def _download_cells(
+        self,
+        session: str,
+        cell_bbs: Sequence[BoundingBox],
+        cell_bbs_expand: Sequence[BoundingBox],
+        route_type: str,
+    ) -> list[list[dict]]:
+        """Everything in the given cells, as the seven element lists of build_query()."""
+        timeout = 180
+        query = build_query(cell_bbs, cell_bbs_expand, timeout, route_type)
+        return await self._query_relation_history_post(session, query, timeout)
+
     async def _query_relation_history(
         self,
         relation_id: int,
@@ -521,11 +544,9 @@ class Overpass:
             cell_bbs, cell_bbs_expand = cell_bbs_t
             all_bbs.extend(cell_bbs)
 
-            print(f'[OVERPASS] Downloading {len(cell_bbs)} cells for relation {relation_id}')
+            print(f'[{self.name.upper()}] Downloading {len(cell_bbs)} cells for relation {relation_id}')
 
-            timeout = 180
-            query = build_query(cell_bbs, cell_bbs_expand, timeout, route_type)
-            elements_split = await self._query_relation_history_post(download_hist.session, query, timeout)
+            elements_split = await self._download_cells(download_hist.session, cell_bbs, cell_bbs_expand, route_type)
 
             if all_elements_split is None:
                 all_elements_split = elements_split
@@ -553,11 +574,7 @@ class Overpass:
         list[FetchRelationBusStopCollection],
     ]:
         if download_targets is None:
-            timeout = 60
-            query = build_bb_query(relation_id, timeout)
-            data = await self._post(query, timeout * 2)
-
-            elements: list[dict] = data['elements']
+            elements = await self._query_relation_way_bounds(relation_id)
             if not elements:
                 raise ApiError(400, 'Relation is empty, which is not supported')
 
