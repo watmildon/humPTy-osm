@@ -96,7 +96,7 @@ const loadRelation = (id, { restoreDraft }) => {
         relationUrlElement.href = `https://www.openstreetmap.org/relation/${relationId}`
 
     // A draft is restored on fresh data: the same map cells are downloaded
-    // again, as the reload button does, and the saved decisions put back.
+    // again, and the saved decisions put back.
     const draft = restoreDraft ? loadDraft(id) : null
     const request = draft?.downloadHistory
         ? { relationId: id, downloadHistory: draft.downloadHistory, downloadTargets: [], reload: true }
@@ -165,14 +165,7 @@ const showDraftNotice = (alertClass, text, { discardButton = false } = {}) => {
         const button = document.createElement("button")
         button.className = "btn btn-sm btn-outline-danger mt-1"
         button.innerText = "Discard my changes"
-        button.onclick = () => {
-            if (!confirm("Discard your changes to this relation and load it as it is on OpenStreetMap?")) return
-
-            const id = relationId
-            removeDraft(id)
-            unload()
-            loadRelation(id, { restoreDraft: false })
-        }
+        button.onclick = () => startOver()
         editDraftNotice.appendChild(button)
     }
 }
@@ -428,36 +421,19 @@ const unload = () => {
 
 editBackBtn.onclick = unload
 
-editReloadBtn.onclick = () => {
-    editBackBtn.disabled = true
-    editReloadBtn.disabled = true
+// Drops the changes and loads the relation again, as it is on OpenStreetMap
+// now, with freshly downloaded map data.
+const startOver = () => {
+    if (relationId === null) return
+    if (edited && !confirm("Discard your changes to this relation and load it as it is on OpenStreetMap?")) return
 
-    const defaultInnerText = editReloadBtn.innerText
-    editReloadBtn.innerText = "Starting over..."
-
-    const reloadRelationId = relationId
-
-    call("query", {
-        relationId: relationId,
-        downloadHistory: downloadHistoryData,
-        downloadTargets: [],
-        reload: true,
-    })
-        .then((data) => {
-            // ignore the answer if the relation was closed in the meantime
-            if (relationId === reloadRelationId) processFetchRelationData(data)
-        })
-        .catch((error) => {
-            console.error(error)
-            showMessage("danger", "❌ Relation reload failed", escapeHtml(describeError(error)))
-        })
-        .finally(() => {
-            editReloadBtn.innerText = defaultInnerText
-
-            editBackBtn.disabled = false
-            editReloadBtn.disabled = false
-        })
+    const id = relationId
+    removeDraft(id)
+    unload()
+    loadRelation(id, { restoreDraft: false })
 }
+
+editReloadBtn.onclick = startOver
 
 editSubmitBtn.onclick = () => {
     switchView("submit")
