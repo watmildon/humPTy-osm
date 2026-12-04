@@ -73,28 +73,56 @@ export const buildRoadsSql = (cellBbs, routeType) => {
 export const buildStopsSql = (cellBbsExpanded) =>
     `SELECT osm_type, osm_id FROM postpass_pointlinepolygon WHERE (${STOP_CANDIDATE_TAGS.map(sqlTagEquals).join(" OR ")}) AND ${sqlArea(cellBbsExpanded)}`
 
-// Ids of the stop_area relations with a member in the area.
+// The most stop areas one query returns for each member type, and the most
+// boxes one query asks for (see below).
+export const STOP_AREA_LIMIT = 1000
+export const STOP_AREA_BOXES = 10
+const STOP_AREA_MEMBER_TYPES = ["N", "W"]
+
+// Ids of the stop_area relations with a member in the area: rows of
+// { osm_id, via }, where via is the type of the member that led to it. A
+// relation can be in the result more than once.
 //
 // Relations of this kind have no geometry in the database, so they are found
 // through their members: anything in the area that looks like public
 // transport. One branch per member type, with the ids as an array from a
 // sub-select: this is the form for which the database uses its member indexes.
+//
+// The LIMIT is there for the server's scheduling. Postpass sorts queries into
+// queues by the cost the database estimates, and the estimate for a search by
+// member is far too high: without a limit this query, which takes a second,
+// is queued with the slowest ones and can wait behind them until it times
+// out. When a branch returns as many rows as the limit allows there may be
+// more, and the area has to be asked for in parts (see _stopAreaIds). The
+// estimate also grows with the number of boxes, so those are limited too.
 export const buildStopAreasSql = (cellBbsExpanded) => {
     const tags = [`tags ?| ARRAY[${sqlList(STOP_AREA_MEMBER_KEYS)}]`, ...STOP_CANDIDATE_TAGS.map(sqlTagEquals)].join(" OR ")
     return (
         "WITH c AS (SELECT osm_type, osm_id FROM postpass_pointlinepolygon" +
         ` WHERE (${tags}) AND ${sqlArea(cellBbsExpanded)}) ` +
-        ["N", "W"]
-            .map(
-                (memberType) =>
-                    "SELECT id AS osm_id FROM planet_osm_rels" +
-                    ` WHERE planet_osm_member_ids(members,'${memberType}'::character(1))` +
-                    ` && (SELECT array_agg(osm_id) FROM c WHERE osm_type='${memberType}')` +
-                    ` AND tags @> '{"public_transport":"stop_area"}'`,
-            )
-            .join(" UNION ALL ")
+        STOP_AREA_MEMBER_TYPES.map(
+            (memberType) =>
+                `(SELECT id AS osm_id, '${memberType}' AS via FROM planet_osm_rels` +
+                ` WHERE planet_osm_member_ids(members,'${memberType}'::character(1))` +
+                ` && (SELECT array_agg(osm_id) FROM c WHERE osm_type='${memberType}')` +
+                ` AND tags @> '{"public_transport":"stop_area"}'` +
+                ` LIMIT ${STOP_AREA_LIMIT})`,
+        ).join(" UNION ALL ")
     )
 }
+
+// The two halves of a box, cut across its longer side.
+const halveBox = (bb) => {
+    if (bb.maxlon - bb.minlon >= bb.maxlat - bb.minlat) {
+        const lon = (bb.minlon + bb.maxlon) / 2
+        return [{ ...bb, maxlon: lon }, { ...bb, minlon: lon }]
+    }
+    const lat = (bb.minlat + bb.maxlat) / 2
+    return [{ ...bb, maxlat: lat }, { ...bb, minlat: lat }]
+}
+
+// Below this size (in degrees; about 100 m) a box is not cut further.
+const SMALLEST_BOX = 0.001
 
 // The Overpass road filter and isRoutable(), on the way's current tags.
 const isRoad = (way, routeType) => {
@@ -206,6 +234,35 @@ export class Postpass extends Overpass {
         return this.postpassCellsCache.get(key, () => this._downloadCellsNow(cellBbs, cellBbsExpanded, routeType))
     }
 
+    // Ids of the stop areas with a member in the boxes. When the answer may
+    // have been cut off by the limit of the query, the boxes are asked for in
+    // two parts, and so on.
+    async _stopAreaIds(bbs) {
+        if (bbs.length > STOP_AREA_BOXES) {
+            const ids = new Set()
+            for (let i = 0; i < bbs.length; i += STOP_AREA_BOXES)
+                for (const id of await this._stopAreaIds(bbs.slice(i, i + STOP_AREA_BOXES))) ids.add(id)
+            return ids
+        }
+
+        const rows = await this._sql(buildStopAreasSql(bbs))
+        const ids = new Set(rows.map((row) => row.osm_id))
+
+        const cutOff = STOP_AREA_MEMBER_TYPES.some((type) => rows.filter((row) => row.via === type).length >= STOP_AREA_LIMIT)
+        if (!cutOff) return ids
+
+        let parts
+        if (bbs.length > 1) parts = [bbs.slice(0, Math.ceil(bbs.length / 2)), bbs.slice(Math.ceil(bbs.length / 2))]
+        else if (Math.max(bbs[0].maxlon - bbs[0].minlon, bbs[0].maxlat - bbs[0].minlat) > SMALLEST_BOX) parts = halveBox(bbs[0]).map((bb) => [bb])
+        else {
+            this.log(`[POSTPASS] More than ${STOP_AREA_LIMIT} stop areas in one small box, some are left out`)
+            return ids
+        }
+
+        for (const part of parts) for (const id of await this._stopAreaIds(part)) ids.add(id)
+        return ids
+    }
+
     async _downloadCellsNow(cellBbs, cellBbsExpanded, routeType) {
         const osm = this.osm
 
@@ -213,7 +270,7 @@ export class Postpass extends Overpass {
         const roadIds = new Set((await this._sql(buildRoadsSql(cellBbs, routeType))).map((row) => row.osm_id))
         const candidateIds = { node: new Set(), way: new Set(), relation: new Set() }
         for (const row of await this._sql(buildStopsSql(cellBbsExpanded))) candidateIds[TYPES[row.osm_type]].add(row.osm_id)
-        const stopAreaIds = new Set((await this._sql(buildStopAreasSql(cellBbsExpanded))).map((row) => row.osm_id))
+        const stopAreaIds = await this._stopAreaIds(cellBbsExpanded)
         this.log(
             `[POSTPASS] ${roadIds.size} ways, ${candidateIds.node.size + candidateIds.way.size + candidateIds.relation.size} possible stops, ` +
                 `${stopAreaIds.size} stop areas`,

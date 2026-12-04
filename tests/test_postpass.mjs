@@ -5,7 +5,8 @@ import assert from "node:assert/strict"
 import { beforeEach, test } from "node:test"
 import { createEngine } from "../static/js/engine/engine.js"
 import { isRoutable } from "../static/js/engine/overpass.js"
-import { buildRoadsSql, buildStopAreasSql, buildStopsSql } from "../static/js/engine/postpass.js"
+import { makeRequest } from "../static/js/engine/net.js"
+import { Postpass, STOP_AREA_BOXES, STOP_AREA_LIMIT, buildRoadsSql, buildStopAreasSql, buildStopsSql } from "../static/js/engine/postpass.js"
 
 const OSM = "https://api.openstreetmap.org/api"
 const POSTPASS = "https://pp.example/api/interpreter"
@@ -259,4 +260,100 @@ test("the area is part of every query", () => {
 
 test("an unsupported route type", () => {
     assert.throws(() => buildRoadsSql(BBS, "ferry"))
+})
+
+// --- the limit on the stop area query ---
+
+test("each branch of the stop area query is limited and says which it is", () => {
+    const sql = buildStopAreasSql(BBS)
+    const branches = sql.split(" UNION ALL ")
+    assert.equal(branches.length, 2)
+    for (const [i, type] of ["N", "W"].entries()) {
+        assert.ok(branches[i].includes(`'${type}' AS via`), branches[i])
+        assert.ok(branches[i].endsWith(`LIMIT ${STOP_AREA_LIMIT})`), branches[i])
+    }
+})
+
+// A Postpass that knows stop areas at the given points ([lon, lat, id, via]),
+// and answers like the server: at most STOP_AREA_LIMIT rows per member type.
+const stopAreaServer = (areas) => {
+    const queries = []
+    const transport = async (method, url, body) => {
+        const sql = new URLSearchParams(body).get("data")
+        const boxes = [...sql.matchAll(/ST_MakeEnvelope\(([-\d.]+),([-\d.]+),([-\d.]+),([-\d.]+),4326\)/g)].map((m) => m.slice(1, 5).map(Number))
+        queries.push(boxes)
+        const inside = areas.filter(([lon, lat]) => boxes.some(([minlon, minlat, maxlon, maxlat]) => minlon <= lon && lon <= maxlon && minlat <= lat && lat <= maxlat))
+        const rows = ["N", "W"].flatMap((type) =>
+            inside
+                .filter(([, , , via]) => via === type)
+                .slice(0, STOP_AREA_LIMIT)
+                .map(([, , id, via]) => ({ osm_id: id, via })),
+        )
+        return { status: 200, text: JSON.stringify({ result: rows }) }
+    }
+    const logged = []
+    const postpass = new Postpass(makeRequest(transport), null, { log: (message) => logged.push(message) })
+    postpass.setUrl(POSTPASS)
+    return { postpass, queries, logged }
+}
+
+const sortedIds = (ids) => [...ids].sort((a, b) => a - b)
+
+test("stop areas under the limit take one query", async () => {
+    const areas = Array.from({ length: STOP_AREA_LIMIT - 1 }, (_, i) => [-122.335, 47.605, i + 1, "N"])
+    // found through a node and through a way: once in the result
+    areas.push([-122.335, 47.605, 1, "W"])
+    const { postpass, queries } = stopAreaServer(areas)
+
+    const ids = await postpass._stopAreaIds(BBS)
+    assert.equal(queries.length, 1)
+    assert.equal(ids.size, STOP_AREA_LIMIT - 1)
+})
+
+test("when the limit is reached, the boxes are asked for in parts", async () => {
+    const boxes = [0, 1, 2].map((i) => ({ minlat: 47.6 + i * 0.02, minlon: -122.34, maxlat: 47.61 + i * 0.02, maxlon: -122.33 }))
+    // 600 in each box: 1800 in all, 1200 in the first two
+    const areas = boxes.flatMap((bb, b) => Array.from({ length: 600 }, (_, i) => [bb.minlon + 0.005, bb.minlat + 0.005, b * 1000 + i + 1, "N"]))
+    const { postpass, queries, logged } = stopAreaServer(areas)
+
+    const ids = await postpass._stopAreaIds(boxes)
+    assert.deepEqual(sortedIds(ids), areas.map((a) => a[2]))
+    // all three; the first two; the first; the second; the third
+    assert.deepEqual(queries.map((q) => q.length), [3, 2, 1, 1, 1])
+    assert.deepEqual(logged, [])
+})
+
+test("a single box over the limit is cut in two, across its longer side", async () => {
+    const wide = [{ minlat: 47.6, minlon: -122.4, maxlat: 47.61, maxlon: -122.3 }]
+    // 700 in the west, 700 in the east, through ways
+    const areas = [
+        ...Array.from({ length: 700 }, (_, i) => [-122.39, 47.605, i + 1, "W"]),
+        ...Array.from({ length: 700 }, (_, i) => [-122.31, 47.605, 5000 + i, "W"]),
+    ]
+    const { postpass, queries } = stopAreaServer(areas)
+
+    const ids = await postpass._stopAreaIds(wide)
+    assert.equal(ids.size, 1400)
+    assert.deepEqual(queries.slice(1), [[[-122.4, 47.6, -122.35, 47.61]], [[-122.35, 47.6, -122.3, 47.61]]])
+})
+
+test("a box too small to cut gives what it has, and says so", async () => {
+    // far more than the limit at a single point
+    const areas = Array.from({ length: STOP_AREA_LIMIT * 2 }, (_, i) => [-122.3371, 47.6033, i + 1, "N"])
+    const { postpass, queries, logged } = stopAreaServer(areas)
+
+    const ids = await postpass._stopAreaIds(BBS)
+    assert.equal(ids.size, STOP_AREA_LIMIT)
+    assert.ok(queries.length < 20, `${queries.length} queries`)
+    assert.ok(logged.some((message) => message.includes("left out")))
+})
+
+test("many boxes are asked for a few at a time", async () => {
+    const boxes = Array.from({ length: STOP_AREA_BOXES * 2 + 3 }, (_, i) => ({ minlat: 47.6 + i * 0.02, minlon: -122.34, maxlat: 47.61 + i * 0.02, maxlon: -122.33 }))
+    const areas = boxes.map((bb, i) => [bb.minlon + 0.005, bb.minlat + 0.005, i + 1, i % 2 ? "N" : "W"])
+    const { postpass, queries } = stopAreaServer(areas)
+
+    const ids = await postpass._stopAreaIds(boxes)
+    assert.deepEqual(sortedIds(ids), areas.map((a) => a[2]))
+    assert.deepEqual(queries.map((q) => q.length), [STOP_AREA_BOXES, STOP_AREA_BOXES, 3])
 })
