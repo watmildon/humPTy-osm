@@ -3,6 +3,7 @@ import { getAccessToken, login, loginAvailable } from "./auth.js"
 import { busStopData, getStopMembers, processBusStopData } from "./busStopsLayer.js"
 import { downloadHistoryData, processRelationDownloadTriggers } from "./downloadTriggers.js"
 import { listDrafts, loadDraft, removeDraft, saveDraft } from "./drafts.js"
+import { editHistory } from "./edits.js"
 import { map } from "./map.js"
 import { showMessage } from "./messageBox.js"
 import { createElementFromHTML, escapeHtml, getBusCollectionName } from "./utils.js"
@@ -36,7 +37,8 @@ export let relationTags = null
 let activeView = "load"
 
 // Unsaved changes (see drafts.js). Once the user changes something, every
-// change is saved as a draft until it is uploaded or discarded.
+// change is saved as a draft until it is uploaded or discarded. There is one
+// draft: changing another relation replaces it.
 let edited = false
 let relationNameOrRef = ""
 let baseRelationVersion = null // the relation version the changes started from
@@ -71,6 +73,15 @@ loadRelationForm.addEventListener("submit", (e) => {
 // Loads the relation; with restoreDraft, unsaved changes to it are restored.
 const loadRelation = (id, { restoreDraft }) => {
     if (loadRelationBtn.classList.contains("is-loading")) return
+
+    const otherDraft = listDrafts().find((draft) => draft.relationId !== id)
+    if (
+        otherDraft &&
+        !confirm(
+            `You have unsaved changes to relation ${otherDraft.relationId}${otherDraft.nameOrRef ? ` (${otherDraft.nameOrRef})` : ""}. They will be discarded as soon as you change this one. Continue?`,
+        )
+    )
+        return
 
     relationId = id
     relationIdInput.value = `${id}`
@@ -120,7 +131,7 @@ export const onUserEdit = () => {
 const saveCurrentDraft = () => {
     if (!edited || relationId === null || !waysData) return
 
-    const saved = saveDraft({
+    const draft = {
         relationId: relationId,
         nameOrRef: relationNameOrRef,
         relationVersion: baseRelationVersion,
@@ -129,7 +140,10 @@ const saveCurrentDraft = () => {
         stops: getStopMembers(),
         startWay: startWay?.id ?? null,
         stopWay: stopWay?.id ?? null,
-    })
+    }
+
+    // when there is no room for the undo history, the changes go without it
+    const saved = saveDraft({ ...draft, history: editHistory.save() }) || saveDraft(draft)
 
     if (!saved && !draftSaveFailed)
         showDraftNotice(
@@ -238,7 +252,12 @@ export const processFetchRelationData = (data, draft = null) => {
     if (draft) {
         edited = true
         baseRelationVersion = draft.relationVersion ?? null
+        editHistory.load(draft.history)
     } else if (!edited) baseRelationVersion = data.relationVersion ?? null
+
+    // loaded as on OpenStreetMap: nothing to undo (a reload or a download of
+    // more map keeps the changes, and what can be undone)
+    if (!draft && !data.fetchMerge) editHistory.clear()
 
     relationNameOrRef = data.nameOrRef ?? ""
     processRelationTags(data)
@@ -400,6 +419,7 @@ const unload = () => {
 
     relationId = null
     edited = false
+    editHistory.clear()
     baseRelationVersion = null
     draftSaveFailed = false
     hideDraftNotice()

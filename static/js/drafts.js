@@ -1,6 +1,7 @@
-// Unsaved changes, kept in localStorage with one draft per relation, so that
-// they survive a login redirect, a page reload, a crash or a power cut. A
-// draft is removed when its changes are uploaded or the user discards them.
+// Unsaved changes, kept in localStorage, so that they survive a login
+// redirect, a page reload, a crash or a power cut. There is one draft: saving
+// changes to a relation removes the draft of any other. A draft is removed
+// when its changes are uploaded or the user discards them.
 //
 // A draft holds only what the user decided, not the map data: that is fetched
 // again on restore (from the same map cells) and the decisions are put back on.
@@ -17,11 +18,11 @@
 //                                    // absent in drafts saved before it was added
 //   stops: ["node,456", ...],        // member stops, keyed as in busStopsLayer.js
 //   startWay: "123", stopWay: "789",
+//   history: { undo: [...], redo: [...] },  // what can be undone (see history.js); may be absent
 // }
 
 const KEY_PREFIX = "relatify.draft."
 const FORMAT = 1
-const MAX_DRAFTS = 20
 
 const keyFor = (relationId) => `${KEY_PREFIX}${relationId}`
 
@@ -75,35 +76,20 @@ export const listDrafts = () =>
 
 export const removeDraft = (relationId) => localStorage.removeItem(keyFor(relationId))
 
-// Removes the oldest draft other than the given relation's; false if none.
-const removeOldestOther = (relationId) => {
-    const oldest = allDrafts()
-        .filter((d) => d.relationId !== relationId)
-        .pop()
-    if (!oldest) return false
-    removeDraft(oldest.relationId)
-    return true
-}
-
 // Returns false if the draft could not be stored.
 export const saveDraft = (draft) => {
     const key = keyFor(draft.relationId)
     const text = JSON.stringify({ ...draft, format: FORMAT, savedAt: new Date().toISOString() })
 
-    // older drafts make room for a new one
-    if (localStorage.getItem(key) === null)
-        while (allKeys().length >= MAX_DRAFTS && removeOldestOther(draft.relationId));
+    // there is one draft
+    for (const other of allKeys()) if (other !== key) localStorage.removeItem(other)
 
-    for (;;) {
-        try {
-            localStorage.setItem(key, text)
-            return true
-        } catch (error) {
-            // storage is full
-            if (!removeOldestOther(draft.relationId)) {
-                console.error(error)
-                return false
-            }
-        }
+    try {
+        localStorage.setItem(key, text)
+        return true
+    } catch (error) {
+        // storage is full or turned off
+        console.error(error)
+        return false
     }
 }

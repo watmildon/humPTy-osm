@@ -98,3 +98,32 @@ export const piecesForDraft = (ways, endpointIds) => {
 // before nodes were kept have none, and are restored by ID.
 export const piecesFromDraft = (draft) =>
     Object.entries(draft.ways).map(([id, member]) => ({ id, member, nodes: draft.nodes?.[id] }))
+
+// Every piece in ways that lies mostly within previous ({ id, nodes? }): what
+// has become of a piece after the cuts changed. The piece with the same ID
+// when previous has no nodes or nothing overlaps.
+export const findPieces = (previous, ways) => {
+    if (previous.nodes) {
+        const wanted = new Set(segmentKeys(previous))
+        const base = baseWayId(previous.id)
+        const found = []
+
+        for (const way of Object.values(ways)) {
+            if (baseWayId(way.id) !== base) continue
+
+            let total = 0
+            let inside = 0
+            for (const [i, key] of segmentKeys(way).entries()) {
+                const length = segmentLength(way, i)
+                total += length
+                if (wanted.has(key)) inside += length
+            }
+
+            if (inside > total / 2) found.push(way)
+        }
+
+        if (found.length > 0) return found
+    }
+
+    return ways[previous.id] ? [ways[previous.id]] : []
+}

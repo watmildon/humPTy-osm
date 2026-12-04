@@ -12,7 +12,8 @@ Status: an early port. Loading, editing, route calculation and `.osc` export giv
 - **Overpass failures are explained** (rate limited, overloaded, unreachable) instead of surfacing as a 500 error.
 - **Postpass can replace Overpass.** With "Download from" set to Postpass in Settings, a [Postpass](https://github.com/woodpeck/postpass) server is asked only which roads, stops and stop areas are in the area. Those objects are then downloaded from the OpenStreetMap API and filtered again on their current tags, so everything shown is current. See [Postpass](#postpass) for the details.
 - **Data age is shown.** Edits are built on Overpass data, so the editor shows how old that data is and warns when it is more than 30 minutes behind.
-- **Unsaved changes are kept in the browser.** Every change is saved to `localStorage` straight away, one draft per relation, so it survives the login redirect, a reload, a crash or a power cut. Loading the relation again restores it on fresh data; the load screen lists the drafts, and the editor warns when the relation has changed on OpenStreetMap since. A draft is removed when it is uploaded or discarded.
+- **Unsaved changes are kept in the browser.** Every change is saved to `localStorage` straight away, so it survives the login redirect, a reload, a crash or a power cut. Loading the relation again restores it on fresh data; the load screen shows the draft, and the editor warns when the relation has changed on OpenStreetMap since. There is one draft: changing another relation replaces it (the page asks first). A draft is removed when it is uploaded or discarded.
+- **Undo and redo.** The last 100 changes can be undone and redone, with the buttons in the editor or Ctrl+Z and Ctrl+Y (Ctrl+Shift+Z). The history is kept in the draft. When a change that is undone or redone is out of view, the map moves to it.
 - **Login is only needed to upload.** Loading, editing and downloading an `.osc` file work without an account. Login uses OAuth 2 with PKCE; there is no client secret.
 - **OSM text is escaped** before it is put on the page, and a content security policy restricts scripts to this site. The login token lives in `localStorage`, so this matters more here than on the original.
 - **Route calculation is single-threaded** with a 5 second limit, where the server used a process pool with a 3 second limit.
@@ -94,7 +95,7 @@ Things to know:
 | Path | Contents |
 |---|---|
 | `index.html`, `config.js` | The page and its configuration |
-| `static/js/` | The page's scripts. `api.js`, `worker.js`, `auth.js`, `settings.js`, `drafts.js`, `wayPieces.js` and `app.js` are new; the rest is the original frontend with server calls replaced |
+| `static/js/` | The page's scripts. `api.js`, `worker.js`, `auth.js`, `settings.js`, `drafts.js`, `history.js`, `edits.js`, `wayPieces.js` and `app.js` are new; the rest is the original frontend with server calls replaced |
 | `static/js/engine/` | The engine. `engine.js` is the entry point |
 | `tests/` | Tests |
 | `tools/serve.mjs` | A static file server for development |
@@ -124,6 +125,7 @@ node tests/browser_smoke.mjs --postpass   # the same, downloading with Postpass
 | `test_postpass.mjs` | The Postpass download mode with a fake network |
 | `test_route.mjs` | Loading, routing, members, warnings and the osmChange, on a tiny made-up map |
 | `test_ordering.mjs` | Merging download cells into boxes, and the order of things that are otherwise equal |
+| `test_history.mjs` | Undo and redo, also when ways are cut differently in between, and the draft that keeps them (page code) |
 | `test_way_pieces.mjs` | Carrying the selection over when ways are cut differently (page code) |
 | `test_parity.mjs` | Real routes with recorded traffic, compared with stored results. Skipped without the recordings |
 

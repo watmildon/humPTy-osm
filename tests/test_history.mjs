@@ -1,0 +1,327 @@
+// Undo and redo (static/js/history.js), and the draft that keeps them
+// (static/js/drafts.js).
+import assert from "node:assert/strict"
+import { beforeEach, test } from "node:test"
+import { HISTORY_LIMIT, createHistory, endpointEntry, isEmptyEntry, resolveEntry, stopEntry, waysEntry } from "../static/js/history.js"
+
+// nodes 1..20 in a north-south line, 0.001° (about 111 m) apart
+const latLngOf = (node) => [47.6 + node * 0.001, -122.4]
+const piece = (id, nodes, member = false) => ({ id, nodes, latLngs: nodes.map(latLngOf), midpoint: latLngOf(nodes[0]), member })
+const loaded = (...pieces) => Object.fromEntries(pieces.map((p) => [p.id, p]))
+const collection = (id, member, { platform = true } = {}) => {
+    const element = { type: "node", id, member, latLng: latLngOf(id), name: `Stop ${id}` }
+    return platform ? { platform: element, stop: null } : { platform: null, stop: element }
+}
+
+// A stand-in for the editor: holds the state and applies what resolveEntry says.
+const makeEditor = (ways, stops, startId, stopId) => {
+    const state = { ways, stops, startWay: ways[startId], stopWay: ways[stopId] }
+    const history = createHistory()
+    const apply = (entry, direction) => {
+        const changes = resolveEntry(entry, direction, state)
+        if (changes.start) state.startWay = changes.start
+        if (changes.stop) state.stopWay = changes.stop
+        for (const [id, member] of changes.ways) state.ways[id].member = member
+        for (const [i, member] of changes.stops) (state.stops[i].platform ?? state.stops[i].stop).member = member
+        return changes
+    }
+    return {
+        state,
+        history,
+        commit: (entry) => {
+            if (isEmptyEntry(entry)) return
+            history.push(entry)
+            apply(entry, "redo")
+        },
+        undo: () => {
+            const entry = history.undo()
+            return entry && apply(entry, "undo")
+        },
+        redo: () => {
+            const entry = history.redo()
+            return entry && apply(entry, "redo")
+        },
+        snapshot: () => ({
+            ways: Object.fromEntries(Object.values(state.ways).map((w) => [w.id, w.member])),
+            stops: state.stops.map((c) => (c.platform ?? c.stop).member),
+            start: state.startWay.id,
+            stop: state.stopWay.id,
+        }),
+    }
+}
+
+const simpleEditor = () =>
+    makeEditor(
+        loaded(piece("1", [1, 2], true), piece("2", [2, 3], true), piece("3", [3, 4], true), piece("4", [4, 5]), piece("5", [5, 6])),
+        [collection(101, true), collection(102, false), collection(103, false, { platform: false })],
+        "1",
+        "3",
+    )
+
+test("every kind of change is undone and redone", () => {
+    const editor = simpleEditor()
+    const { ways, stops } = editor.state
+    const snapshots = [editor.snapshot()]
+
+    const steps = [
+        () => editor.commit(waysEntry("Add way", [ways["4"]], true)),
+        () => editor.commit(endpointEntry("Set end", "stop", editor.state.stopWay, ways["4"])),
+        () => editor.commit(waysEntry("Remove way", [ways["3"]], false)),
+        () => editor.commit(stopEntry("Add stop", stops[1], true)),
+        () => editor.commit(stopEntry("Add stop", stops[2], true)),
+        () => editor.commit(stopEntry("Remove stop", stops[0], false)),
+        () => editor.commit(endpointEntry("Set start", "start", editor.state.startWay, ways["2"])),
+        () => editor.commit(waysEntry("Deselect 2 unused ways", [ways["1"], ways["5"]], false)),
+    ]
+    for (const step of steps) {
+        step()
+        snapshots.push(editor.snapshot())
+    }
+    assert.deepEqual(snapshots.at(-1), {
+        ways: { 1: false, 2: true, 3: false, 4: true, 5: false },
+        stops: [false, true, true],
+        start: "2",
+        stop: "4",
+    })
+
+    for (let i = steps.length - 1; i >= 0; i--) {
+        assert.ok(editor.undo())
+        assert.deepEqual(editor.snapshot(), snapshots[i], `after undoing step ${i + 1}`)
+    }
+    assert.equal(editor.undo(), null)
+
+    for (let i = 1; i <= steps.length; i++) {
+        assert.ok(editor.redo())
+        assert.deepEqual(editor.snapshot(), snapshots[i], `after redoing step ${i}`)
+    }
+    assert.equal(editor.redo(), null)
+})
+
+test("a new change discards what could be redone", () => {
+    const editor = simpleEditor()
+    editor.commit(waysEntry("Add way", [editor.state.ways["4"]], true))
+    editor.commit(waysEntry("Add way", [editor.state.ways["5"]], true))
+    editor.undo()
+    assert.equal(editor.history.redoLabel, "Add way")
+
+    editor.commit(stopEntry("Add stop Stop 102", editor.state.stops[1], true))
+    assert.equal(editor.history.redoLabel, null)
+    assert.equal(editor.history.undoLabel, "Add stop Stop 102")
+    assert.equal(editor.redo(), null)
+})
+
+test("changes that change nothing are not kept", () => {
+    const editor = simpleEditor()
+    const { ways, stops } = editor.state
+    editor.commit(waysEntry("Add way", [ways["1"]], true)) // already a member
+    editor.commit(stopEntry("Add stop", stops[0], true)) // already a member
+    editor.commit(endpointEntry("Set start", "start", ways["1"], ways["1"]))
+    assert.equal(editor.history.undoLabel, null)
+
+    // of several ways, only those that change are recorded
+    const entry = waysEntry("Deselect", [ways["2"], ways["4"]], false)
+    assert.deepEqual(entry.ways.map((w) => w.id), ["2"])
+})
+
+test("the oldest changes are forgotten beyond the limit", () => {
+    const history = createHistory({ limit: 3 })
+    for (const label of ["a", "b", "c", "d", "e"]) history.push({ label, stops: [{ key: "node,1", before: false, after: true }] })
+    assert.deepEqual([history.undo(), history.undo(), history.undo()].map((e) => e.label), ["e", "d", "c"])
+    assert.equal(history.undo(), null)
+    assert.equal(HISTORY_LIMIT, 100)
+})
+
+test("the buttons are told about every change of the stacks", () => {
+    let calls = 0
+    const history = createHistory({ onChange: () => calls++ })
+    history.push({ label: "a", ways: [] })
+    history.undo()
+    history.redo()
+    history.redo() // nothing to redo
+    history.clear()
+    assert.equal(calls, 4)
+})
+
+test("undo after the way was cut into more pieces", () => {
+    // piece 2 of 3 is added, then a download cuts the way into 5 pieces
+    const before = loaded(piece("100_1_3", [1, 2, 3], true), piece("100_2_3", [3, 4, 5, 6]), piece("100_3_3", [6, 7]), piece("200", [10, 11], true))
+    const editor = makeEditor(before, [], "100_1_3", "200")
+    editor.commit(waysEntry("Add way", [before["100_2_3"]], true))
+
+    editor.state.ways = loaded(
+        piece("100_1_5", [1, 2], true),
+        piece("100_2_5", [2, 3], true),
+        piece("100_3_5", [3, 4], true),
+        piece("100_4_5", [4, 5, 6], true),
+        piece("100_5_5", [6, 7]),
+        piece("200", [10, 11], true),
+    )
+    editor.state.startWay = editor.state.ways["100_1_5"]
+    editor.state.stopWay = editor.state.ways["200"]
+
+    const changes = editor.undo()
+    assert.deepEqual(changes.ways.map(([id]) => id).sort(), ["100_3_5", "100_4_5"])
+    assert.deepEqual(editor.snapshot().ways, { "100_1_5": true, "100_2_5": true, "100_3_5": false, "100_4_5": false, "100_5_5": false, 200: true })
+
+    editor.redo()
+    assert.deepEqual(editor.snapshot().ways, { "100_1_5": true, "100_2_5": true, "100_3_5": true, "100_4_5": true, "100_5_5": false, 200: true })
+})
+
+test("undoing a moved start or end after the way was cut differently", () => {
+    const before = loaded(piece("100_1_2", [1, 2, 3], true), piece("100_2_2", [3, 4, 5], true), piece("200", [10, 11], true))
+    const editor = makeEditor(before, [], "100_1_2", "200")
+    editor.commit(endpointEntry("Set start", "start", before["100_1_2"], before["100_2_2"]))
+
+    editor.state.ways = loaded(piece("100_1_3", [1, 2], true), piece("100_2_3", [2, 3], true), piece("100_3_3", [3, 4, 5], true), piece("200", [10, 11], true))
+    editor.state.startWay = editor.state.ways["100_3_3"]
+    editor.state.stopWay = editor.state.ways["200"]
+
+    // back to the piece covering most of the old first piece (equal halves: either)
+    editor.undo()
+    assert.ok(["100_1_3", "100_2_3"].includes(editor.state.startWay.id))
+    editor.redo()
+    assert.equal(editor.state.startWay.id, "100_3_3")
+})
+
+test("the first and the last way of the route are never deselected", () => {
+    // the way was added, and then became the end of the route by other means
+    // (as when the loaded data changed underneath)
+    const ways = loaded(piece("1", [1, 2], true), piece("2", [2, 3], true), piece("3", [3, 4]))
+    const editor = makeEditor(ways, [], "1", "2")
+    editor.commit(waysEntry("Add way", [ways["3"]], true))
+    editor.state.stopWay = ways["3"]
+
+    const changes = editor.undo()
+    assert.deepEqual(changes.ways, [])
+    assert.equal(ways["3"].member, true)
+})
+
+test("ways and stops that are no longer loaded are skipped", () => {
+    const editor = simpleEditor()
+    const { ways, stops } = editor.state
+    editor.commit(waysEntry("Add way", [ways["4"]], true))
+    editor.commit(stopEntry("Add stop", stops[1], true))
+
+    delete editor.state.ways["4"]
+    editor.state.stops = [stops[0]]
+
+    assert.deepEqual(editor.undo(), { ways: [], stops: [], points: [] })
+    assert.deepEqual(editor.undo(), { ways: [], stops: [], points: [] })
+})
+
+test("a change reports where it is, to show it on the map", () => {
+    const editor = simpleEditor()
+    const { ways, stops } = editor.state
+    editor.commit(waysEntry("Add way", [ways["4"]], true))
+    editor.commit(stopEntry("Add stop", stops[1], true))
+    editor.commit(endpointEntry("Set end", "stop", ways["3"], ways["4"]))
+
+    assert.deepEqual(editor.undo().points, [latLngOf(3)])
+    assert.deepEqual(editor.undo().points, [latLngOf(102)])
+    assert.deepEqual(editor.undo().points, [latLngOf(4), latLngOf(5)])
+})
+
+test("history is saved and loaded with the draft", () => {
+    const editor = simpleEditor()
+    const { ways, stops } = editor.state
+    editor.commit(waysEntry("Add way", [ways["4"]], true))
+    editor.commit(endpointEntry("Set end", "stop", ways["3"], ways["4"]))
+    editor.commit(stopEntry("Add stop", stops[1], true))
+    editor.undo()
+    const after = editor.snapshot()
+
+    const restored = simpleEditor()
+    // as when a draft is restored: the membership first, then the history
+    restored.state.ways["4"].member = true
+    restored.state.stopWay = restored.state.ways["4"]
+    restored.history.load(JSON.parse(JSON.stringify(editor.history.save())))
+    assert.deepEqual(restored.snapshot(), after)
+    assert.equal(restored.history.undoLabel, "Set end")
+    assert.equal(restored.history.redoLabel, "Add stop")
+
+    restored.undo()
+    restored.undo()
+    assert.deepEqual(restored.snapshot(), simpleEditor().snapshot())
+})
+
+test("saved history that cannot be read is dropped as a whole", () => {
+    const good = { label: "Add way", ways: [{ id: "1", nodes: [1, 2], before: false, after: true }] }
+    for (const saved of [
+        undefined,
+        null,
+        "x",
+        { undo: [good] },
+        { undo: [good, { label: 5 }], redo: [] },
+        { undo: [{ label: "x", ways: [{ id: 1, before: false, after: true }] }], redo: [] },
+        { undo: [{ label: "x", stops: [{ key: "node,1", before: 0, after: 1 }] }], redo: [] },
+        { undo: [{ label: "x", start: { before: { id: 5 }, after: null } }], redo: [] },
+        { undo: [{ label: "x", ways: "nope" }], redo: [] },
+    ]) {
+        const history = createHistory()
+        history.load(saved)
+        assert.equal(history.undoLabel, null, JSON.stringify(saved))
+    }
+
+    const history = createHistory()
+    history.load({ undo: [good], redo: [{ label: "Set start", start: { before: { id: "1" }, after: { id: "2", nodes: [2, 3] } } }] })
+    assert.equal(history.undoLabel, "Add way")
+    assert.equal(history.redoLabel, "Set start")
+})
+
+// --- the draft ---
+
+const storage = new Map()
+globalThis.localStorage = {
+    get length() {
+        return storage.size
+    },
+    key: (i) => [...storage.keys()][i] ?? null,
+    getItem: (key) => storage.get(key) ?? null,
+    setItem: (key, value) => storage.set(key, String(value)),
+    removeItem: (key) => storage.delete(key),
+}
+const { listDrafts, loadDraft, removeDraft, saveDraft } = await import("../static/js/drafts.js")
+
+beforeEach(() => storage.clear())
+
+const draftOf = (relationId, extra = {}) => ({ relationId, nameOrRef: `Line ${relationId}`, ways: { 1: true }, stops: [], ...extra })
+
+test("a draft keeps the history", () => {
+    const history = { undo: [{ label: "Add way", ways: [{ id: "1", nodes: [1, 2], before: false, after: true }] }], redo: [] }
+    assert.equal(saveDraft(draftOf(7, { history })), true)
+    assert.deepEqual(loadDraft(7).history, history)
+    assert.equal(loadDraft(8), null)
+})
+
+test("there is one draft: saving another relation's replaces it", () => {
+    saveDraft(draftOf(7))
+    saveDraft(draftOf(7))
+    assert.deepEqual(listDrafts().map((d) => d.relationId), [7])
+
+    saveDraft(draftOf(8))
+    assert.deepEqual(listDrafts().map((d) => d.relationId), [8])
+    assert.equal(loadDraft(7), null)
+
+    // other things in the storage are left alone
+    storage.set("relatify.settings", "{}")
+    saveDraft(draftOf(9))
+    assert.equal(storage.get("relatify.settings"), "{}")
+
+    removeDraft(9)
+    assert.deepEqual(listDrafts(), [])
+})
+
+test("a draft that does not fit is reported", () => {
+    const setItem = localStorage.setItem
+    localStorage.setItem = () => {
+        throw new Error("QuotaExceededError")
+    }
+    const error = console.error
+    console.error = () => {}
+    try {
+        assert.equal(saveDraft(draftOf(7)), false)
+    } finally {
+        localStorage.setItem = setItem
+        console.error = error
+    }
+})

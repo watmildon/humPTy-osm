@@ -1,6 +1,7 @@
 import { clearBusStopsPopup, showContextMenu } from "./busStopsContext.js"
 import { map } from "./map.js"
-import { onUserEdit } from "./menu.js"
+import { commit } from "./edits.js"
+import { stopEntry } from "./history.js"
 import { getBusCollectionName } from "./utils.js"
 import { waysRBush } from "./waysLayer.js"
 import { requestCalcBusRoute } from "./waysRoute.js"
@@ -85,19 +86,22 @@ export function updateBusStopsVisibility() {
     }
 }
 
+// Sets the membership of stops ([[index in busStopData, member]]). Nothing is
+// redrawn or recalculated; see edits.js, which calls this for every change by
+// the user.
+export const applyStopMembers = (changes) => {
+    for (const [i, member] of changes) {
+        const entry = busStopData[i]
+        if (entry.platform) entry.platform.member = member
+        if (entry.stop) entry.stop.member = member
+    }
+
+    if (changes.length > 0) clearBusStopsPopup()
+}
+
 const setMemberState = (i, member) => {
-    const entry = busStopData[i]
-
-    if (entry.platform) {
-        entry.platform.member = member
-    }
-
-    if (entry.stop) {
-        entry.stop.member = member
-    }
-
-    onBusStopDataChanged()
-    onUserEdit()
+    const name = busStopData[i].platform?.name || busStopData[i].stop?.name
+    commit(stopEntry(`${member ? "Add" : "Remove"} stop${name ? ` ${name}` : ""}`, busStopData[i], member))
 }
 
 function createBusStopIcon(iconUrl, size) {

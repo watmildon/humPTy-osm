@@ -1,5 +1,6 @@
 import { map, openInOpenStreetMap } from "./map.js"
-import { onUserEdit } from "./menu.js"
+import { commit } from "./edits.js"
+import { endpointEntry } from "./history.js"
 import { findPiece } from "./wayPieces.js"
 import { requestCalcBusRoute } from "./waysRoute.js"
 
@@ -57,7 +58,26 @@ function onEndpointDataChanged() {
     requestCalcBusRoute()
 }
 
+// Moves the start and the end of the route (each only when given). The route
+// is not recalculated; see edits.js, which calls this for every change by the
+// user.
+export const setEndpoints = ({ start, stop }) => {
+    if (start) placeStartMarker(start)
+    if (stop) placeStopMarker(stop)
+    if (start || stop) clearPopup()
+}
+
 function setStartMarker(way) {
+    placeStartMarker(way)
+    onEndpointDataChanged()
+}
+
+function setStopMarker(way) {
+    placeStopMarker(way)
+    onEndpointDataChanged()
+}
+
+function placeStartMarker(way) {
     if (startMarker) {
         startMarker.removeFrom(map)
         startMarker = null
@@ -71,11 +91,9 @@ function setStartMarker(way) {
             interactive: false,
         }).addTo(map)
     }
-
-    onEndpointDataChanged()
 }
 
-function setStopMarker(way) {
+function placeStopMarker(way) {
     if (stopMarker) {
         stopMarker.removeFrom(map)
         stopMarker = null
@@ -89,8 +107,6 @@ function setStopMarker(way) {
             interactive: false,
         }).addTo(map)
     }
-
-    onEndpointDataChanged()
 }
 
 function clearPopup() {
@@ -128,15 +144,13 @@ export function showContextMenu(e, way) {
     const openOsmButton = document.getElementById("ep-open-osm")
 
     setStartButton.onclick = () => {
-        setStartMarker(way)
-        onUserEdit()
         popup.close()
+        commit(endpointEntry("Set start", "start", startWay, way))
     }
 
     setStopButton.onclick = () => {
-        setStopMarker(way)
-        onUserEdit()
         popup.close()
+        commit(endpointEntry("Set end", "stop", stopWay, way))
     }
 
     openOsmButton.onclick = () => {

@@ -1,7 +1,7 @@
 import { updateBusStopsVisibility } from "./busStopsLayer.js"
-import { downloadTrigger } from "./downloadTriggers.js"
+import { commit } from "./edits.js"
+import { waysEntry } from "./history.js"
 import { canvasRenderer, map } from "./map.js"
-import { onUserEdit } from "./menu.js"
 import { carryOverMembership, piecesForDraft, piecesFromDraft } from "./wayPieces.js"
 import { showContextMenu, startWay, stopWay } from "./waysEndpoint.js"
 import { requestCalcBusRoute } from "./waysRoute.js"
@@ -75,13 +75,27 @@ function createWaysRBush() {
     return tree
 }
 
-function onWaysDataChanged() {
+function refreshWays() {
     waysRBush = createWaysRBush()
 
     updateWaysVisibility()
     updateBusStopsVisibility()
+}
 
+function onWaysDataChanged() {
+    refreshWays()
     requestCalcBusRoute()
+}
+
+// Sets the membership of ways ([[id, member]]) and redraws. The route is not
+// recalculated; see edits.js, which calls this for every change by the user.
+export const applyWayMembers = (changes) => {
+    for (const [wayId, member] of changes) {
+        waysData[wayId].member = member
+        removeGroupFromLayers(wayId)
+    }
+
+    refreshWays()
 }
 
 function updateWaysVisibility() {
@@ -163,14 +177,7 @@ const addWay = (way) => {
     const onClickHandler = () => {
         if (way.id === startWay.id || way.id === stopWay.id) return
 
-        const newMember = !way.member
-
-        waysData[way.id].member = newMember
-        removeGroupFromLayers(way.id)
-        onWaysDataChanged()
-        onUserEdit()
-
-        if (newMember) downloadTrigger(way.id)
+        commit(waysEntry(way.member ? "Remove way" : "Add way", [way], !way.member))
     }
 
     const onMouseOverHandler = () => {
@@ -203,15 +210,8 @@ const addWay = (way) => {
 }
 
 export const removeMembersList = (wayIds) => {
-    for (const wayId of wayIds) {
-        if (wayId === startWay.id || wayId === stopWay.id) continue
-
-        waysData[wayId].member = false
-        removeGroupFromLayers(wayId)
-    }
-
-    onWaysDataChanged()
-    onUserEdit()
+    const pieces = wayIds.filter((wayId) => wayId !== startWay.id && wayId !== stopWay.id).map((wayId) => waysData[wayId])
+    commit(waysEntry(pieces.length === 1 ? "Deselect unused way" : `Deselect ${pieces.length} unused ways`, pieces, false))
 }
 
 const addGroupToLayers = (id, group) => {
