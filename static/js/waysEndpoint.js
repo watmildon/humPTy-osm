@@ -56,7 +56,7 @@ function setStartMarker(way) {
 
     if (startWay) {
         startMarker = L.marker(way.midpoint, {
-            icon: createEndpointIcon("/static/img/start.webp"),
+            icon: createEndpointIcon("static/img/start.webp"),
             interactive: false,
         }).addTo(map)
     }
@@ -74,7 +74,7 @@ function setStopMarker(way) {
 
     if (stopWay) {
         stopMarker = L.marker(way.midpoint, {
-            icon: createEndpointIcon("/static/img/finish.webp"),
+            icon: createEndpointIcon("static/img/finish.webp"),
             interactive: false,
         }).addTo(map)
     }
@@ -96,15 +96,15 @@ export function showContextMenu(e, way) {
         content: `
             <div class="btn-group text-center">
                 <button class="btn btn-sm btn-light d-flex flex-column align-items-center" id="ep-set-start">
-                    <img class="mb-1" src="/static/img/start.webp" width="24" alt="Start icon">
+                    <img class="mb-1" src="static/img/start.webp" width="24" alt="Start icon">
                     <div>Set <b>START</b></div>
                 </button>
                 <button class="btn btn-sm btn-light d-flex flex-column align-items-center" id="ep-set-stop">
-                    <img class="mb-1" src="/static/img/finish.webp" width="24" alt="Finish icon">
+                    <img class="mb-1" src="static/img/finish.webp" width="24" alt="Finish icon">
                     <div>Set <b>END</b></div>
                 </button>
                 <button class="btn btn-sm btn-light d-flex flex-column align-items-center" id="ep-open-osm">
-                    <img class="mb-1" src="/static/img/brands/openstreetmap.webp" width="24" alt="OpenStreetMap logo">
+                    <img class="mb-1" src="static/img/brands/openstreetmap.webp" width="24" alt="OpenStreetMap logo">
                     <div>Inspect</div>
                 </button>
             </div>`,

@@ -1,0 +1,15 @@
+{
+  "name": "osm-relatify-js",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Browser-only port of OSM Relatify",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "serve": "node tools/serve.mjs",
+    "test": "node tests/test_pyodide.mjs"
+  },
+  "devDependencies": {
+    "pyodide": "314.0.8"
+  }
+}

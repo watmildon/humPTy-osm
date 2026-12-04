@@ -26,81 +26,20 @@ export const createElementFromHTML = (html) => {
     return body.firstChild
 }
 
-export const deflateCompress = async (data) => {
-    if (typeof data !== "string") {
-        data = JSON.stringify(data)
-    }
+// OSM data (names, tags) is written by anyone. Escape it before putting it into HTML.
+export const escapeHtml = (text) =>
+    String(text)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;")
 
-    const encoder = new TextEncoder()
-    const compressionStream = new CompressionStream("deflate-raw")
-
-    const writer = compressionStream.writable.getWriter()
-    writer.write(encoder.encode(data))
-    writer.close()
-
-    const reader = compressionStream.readable.getReader()
-
-    const chunks = []
-    let totalLength = 0
-
-    while (true) {
-        const { done, value } = await reader.read()
-
-        if (done) break
-
-        chunks.push(value)
-        totalLength += value.length
-    }
-
-    const concatenatedChunks = new Uint8Array(totalLength)
-    let position = 0
-
-    for (const chunk of chunks) {
-        concatenatedChunks.set(chunk, position)
-        position += chunk.length
-    }
-
-    return concatenatedChunks
-}
-
-export const deflateDecompress = async (data) => {
-    const decompressionStream = new DecompressionStream("deflate-raw")
-
-    const writer = decompressionStream.writable.getWriter()
-    writer.write(data)
-    writer.close()
-
-    const reader = decompressionStream.readable.getReader()
-
-    const chunks = []
-    let totalLength = 0
-
-    while (true) {
-        const { done, value } = await reader.read()
-
-        if (done) break
-
-        chunks.push(value)
-        totalLength += value.length
-    }
-
-    const concatenatedChunks = new Uint8Array(totalLength)
-    let position = 0
-
-    for (const chunk of chunks) {
-        concatenatedChunks.set(chunk, position)
-        position += chunk.length
-    }
-
-    const decoder = new TextDecoder()
-    const json = decoder.decode(concatenatedChunks)
-    return JSON.parse(json)
-}
-
+// Returns HTML.
 export const getBusCollectionName = (collection) => {
     const displayName = (stop) => (stop ? stop.name : "")
     const platformName = displayName(collection.platform)
     const stopName = displayName(collection.stop)
     const longestDisplayName = platformName.length >= stopName.length ? platformName : stopName
-    return longestDisplayName || "<i>Unnamed</i>"
+    return longestDisplayName ? escapeHtml(longestDisplayName) : "<i>Unnamed</i>"
 }

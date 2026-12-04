@@ -16,7 +16,7 @@ export function showContextMenu(e, stop) {
         content: `
             <div class="btn-group text-center">
                 <button class="btn btn-sm btn-light d-flex flex-column align-items-center" id="bs-open-osm">
-                    <img class="mb-1" src="/static/img/brands/openstreetmap.webp" width="24" alt="OpenStreetMap logo">
+                    <img class="mb-1" src="static/img/brands/openstreetmap.webp" width="24" alt="OpenStreetMap logo">
                     <div>Inspect</div>
                 </button>
             </div>`,

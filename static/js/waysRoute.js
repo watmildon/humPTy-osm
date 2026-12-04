@@ -1,7 +1,7 @@
+import { call, describeError } from "./api.js"
 import { clearAntPath, processRouteAntPath } from "./antPathLayer.js"
 import { busStopData } from "./busStopsLayer.js"
 import { processRouteStops, processRouteWarnings, relationId, relationTags } from "./menu.js"
-import { deflateCompress, deflateDecompress } from "./utils.js"
 import { startWay, stopWay } from "./waysEndpoint.js"
 import { waysData } from "./waysLayer.js"
 
@@ -55,74 +55,55 @@ export function requestCalcBusRoute() {
     calcBusRoute(startWay.id, stopWay.id, ways, busStops, relationTags)
 }
 
-const minReconnectInterval = 200
-const maxReconnectInterval = 3000
-const reconnectIntervalMultiplier = 2
-let reconnectInterval = minReconnectInterval
-
+// Only one calculation runs at a time. While one is running, the most recent
+// request waits; older waiting requests are dropped.
 let calcBusRouteScheduledArgs = null
 let awaitingResponse = false
 
-const onopen = async () => {
-    if (ws.readyState === WebSocket.OPEN) reconnectInterval = minReconnectInterval
-
+const processQueue = async () => {
     if (!calcBusRouteScheduledArgs || awaitingResponse) return
 
     const [startWay, stopWay, ways, busStops, tags] = calcBusRouteScheduledArgs
+    const requestRelationId = relationId
     calcBusRouteScheduledArgs = null
     awaitingResponse = true
 
-    const body = await deflateCompress({
-        relationId: relationId,
-        startWay: startWay,
-        stopWay: stopWay,
-        ways: ways,
-        busStops: busStops,
-        tags: tags,
-    })
+    try {
+        const data = await call("calc_route", {
+            relationId: requestRelationId,
+            startWay: startWay,
+            stopWay: stopWay,
+            ways: ways,
+            busStops: busStops,
+            tags: tags,
+        })
 
-    ws.send(body)
+        // ignore the answer if the relation was closed or changed in the meantime
+        if (relationId === requestRelationId) {
+            processRouteData(data)
+            processRouteAntPath(data)
+            processRouteWarnings(data)
+            processRouteStops(data)
+        }
+    } catch (error) {
+        console.error(error)
+
+        if (relationId === requestRelationId) {
+            processRouteData(null)
+            clearAntPath()
+            processRouteWarnings({
+                warnings: [{ severity: 1, message: `Route calculation failed: ${describeError(error)}`, extra: [] }],
+            })
+        }
+    } finally {
+        awaitingResponse = false
+        processQueue()
+    }
 }
 
-const onmessage = async (e) => {
-    const data = await deflateDecompress(e.data)
-
-    processRouteData(data)
-    processRouteAntPath(data)
-    processRouteWarnings(data)
-    processRouteStops(data)
-
-    awaitingResponse = false
-    await onopen()
-}
-
-const onclose = async (e) => {
-    console.error(e)
-    console.log(`Reconnecting in ${reconnectInterval}ms`)
-    awaitingResponse = false
-
-    setTimeout(() => {
-        ws = new WebSocket(ws.url)
-        ws.binaryType = "arraybuffer"
-        ws.onopen = onopen
-        ws.onmessage = onmessage
-        ws.onclose = onclose
-    }, reconnectInterval)
-
-    reconnectInterval = Math.min(reconnectInterval * reconnectIntervalMultiplier, maxReconnectInterval)
-}
-
-let ws = new WebSocket(
-    `${document.location.protocol === "https:" ? "wss" : "ws"}://${document.location.host}/ws/calc_bus_route`,
-)
-ws.binaryType = "arraybuffer"
-ws.onopen = onopen
-ws.onmessage = onmessage
-ws.onclose = onclose
-
-const calcBusRoute = async (...args) => {
+const calcBusRoute = (...args) => {
     calcBusRouteScheduledArgs = args
-    if (ws.readyState === WebSocket.OPEN) await onopen()
+    processQueue()
 }
 
 function processRouteData(route) {

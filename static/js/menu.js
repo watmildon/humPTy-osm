@@ -1,8 +1,10 @@
+import { call, describeError, onEngineStatus } from "./api.js"
+import { getAccessToken, login, loginAvailable } from "./auth.js"
 import { busStopData, processBusStopData } from "./busStopsLayer.js"
 import { downloadHistoryData, processRelationDownloadTriggers } from "./downloadTriggers.js"
 import { map } from "./map.js"
 import { showMessage } from "./messageBox.js"
-import { createElementFromHTML, deflateCompress, getBusCollectionName } from "./utils.js"
+import { createElementFromHTML, escapeHtml, getBusCollectionName } from "./utils.js"
 import { processRelationEndpointData } from "./waysEndpoint.js"
 import { processRelationWaysData, removeMembersList, waysData } from "./waysLayer.js"
 import { routeData } from "./waysRoute.js"
@@ -17,6 +19,8 @@ const editBackBtn = document.querySelector("#view-edit .btn-back")
 const editReloadBtn = document.querySelector("#view-edit .btn-reload")
 const editTags = document.getElementById("edit-tags")
 const editWarnings = document.getElementById("edit-warnings")
+const editDataAge = document.getElementById("edit-data-age")
+const engineStatus = document.getElementById("engine-status")
 const editSubmitBtn = document.querySelector("#view-edit .btn-next")
 const sumitBackBtn = document.querySelector("#view-submit .btn-back")
 const routeSummary = document.getElementById("route-summary")
@@ -61,31 +65,13 @@ loadRelationForm.addEventListener("submit", (e) => {
     for (const relationUrlElement of relationUrlElements)
         relationUrlElement.href = `https://www.openstreetmap.org/relation/${relationId}`
 
-    fetch("/query", {
-        method: "POST",
-        headers: {
-            "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-            relationId: relationId,
-        }),
-    })
-        .then(async (resp) => {
-            if (!resp.ok) {
-                showMessage("danger", `❌ Relation load failed - ${resp.status}`, await resp.text())
-                return
-            }
-
-            return resp.json()
-        })
+    call("query", { relationId: relationId })
         .then((data) => {
-            if (!data) return
-
             processFetchRelationData(data)
         })
         .catch((error) => {
             console.error(error)
-            showMessage("danger", "❌ Relation load failed", error)
+            showMessage("danger", "❌ Relation load failed", escapeHtml(describeError(error)))
         })
         .finally(() => {
             relationIdInput.disabled = false
@@ -95,8 +81,24 @@ loadRelationForm.addEventListener("submit", (e) => {
         })
 })
 
+// The Python runtime is downloaded on the first visit; show what is happening.
+onEngineStatus((status) => {
+    const text = {
+        starting: "Starting…",
+        runtime: "Downloading the Python runtime (first visit only)…",
+        code: "Loading Relatify…",
+        ready: "",
+        failed: `Could not start: ${status.detail}`,
+    }[status.stage]
+
+    engineStatus.innerText = text
+    engineStatus.classList.toggle("d-none", text === "")
+    engineStatus.classList.toggle("text-danger", status.stage === "failed")
+})
+
 export const processFetchRelationData = (data) => {
     processRelationTags(data)
+    processDataAge(data)
     switchView("edit")
 
     // order is important here
@@ -108,19 +110,42 @@ export const processFetchRelationData = (data) => {
     processBusStopData(data)
 }
 
+// Edits are built on the Overpass data, so warn when the server is behind.
+const processDataAge = (data) => {
+    const timestamp = data.overpassTimestamp ? Date.parse(data.overpassTimestamp) : Number.NaN
+    if (Number.isNaN(timestamp)) {
+        editDataAge.classList.add("d-none")
+        return
+    }
+
+    const minutes = Math.max(0, Math.round((Date.now() - timestamp) / 60000))
+    const stale = minutes > 30
+    const age = minutes < 120 ? `${minutes} min` : `${Math.round(minutes / 60)} hours`
+
+    editDataAge.innerText = stale
+        ? `⚠️ The Overpass data is ${age} old. Recent map changes are missing, and uploading may undo or conflict with them.`
+        : `Overpass data: ${age} old`
+    editDataAge.classList.remove("d-none")
+    editDataAge.classList.toggle("alert", stale)
+    editDataAge.classList.toggle("alert-warning", stale)
+    editDataAge.classList.toggle("text-muted", !stale)
+}
+
 export const processRelationTags = (data) => {
     relationTags = data.tags
 
     const dummyDiv = document.createElement("div")
 
-    if (data.nameOrRef) dummyDiv.appendChild(createElementFromHTML(`<tr><td colspan="2">${data.nameOrRef}</td></tr>`))
+    if (data.nameOrRef) dummyDiv.appendChild(createElementFromHTML(`<tr><td colspan="2">${escapeHtml(data.nameOrRef)}</td></tr>`))
 
     const interestingTags = ["fixme", "note", "from", "via", "to", "network", "operator", "roundtrip"]
 
     for (const tag of interestingTags)
         if (data.tags[tag])
             dummyDiv.appendChild(
-                createElementFromHTML(`<tr><td class="key">${tag}</td><td class="value">${data.tags[tag]}</td></tr>`),
+                createElementFromHTML(
+                    `<tr><td class="key">${tag}</td><td class="value">${escapeHtml(data.tags[tag])}</td></tr>`,
+                ),
             )
 
     editTags.innerHTML = dummyDiv.innerHTML
@@ -147,7 +172,7 @@ export const processRouteWarnings = (data) => {
         if (warning.message === "Some ways are not used") {
             const child = createElementFromHTML(`
             <div class="warning warning-${severityText}">
-                <div class="warning-message">${warning.message}</div>
+                <div class="warning-message">${escapeHtml(warning.message)}</div>
                 <div class="btn-group-vertical ms-2">
                     <button class="btn primary btn-primary">Show me</button>
                     <button class="btn secondary btn-outline-danger">Deselect all</button>
@@ -170,7 +195,7 @@ export const processRouteWarnings = (data) => {
         } else if (warning.message === "Some stops are far away" || warning.message === "Some stops are not reached") {
             const child = createElementFromHTML(`
             <div class="warning warning-${severityText}">
-                <div class="warning-message">${warning.message}</div>
+                <div class="warning-message">${escapeHtml(warning.message)}</div>
                 <div class="btn-group-vertical ms-2">
                     <button class="btn primary btn-primary">Show me</button>
                 </div>
@@ -193,7 +218,7 @@ export const processRouteWarnings = (data) => {
             editWarnings.appendChild(
                 createElementFromHTML(`
             <div class="warning warning-${severityText}">
-                <div class="warning-message">${warning.message}</div>
+                <div class="warning-message">${escapeHtml(warning.message)}</div>
             </div>`),
             )
         }
@@ -217,40 +242,28 @@ const unload = () => {
 
 editBackBtn.onclick = unload
 
-editReloadBtn.onclick = async () => {
+editReloadBtn.onclick = () => {
     editBackBtn.disabled = true
     editReloadBtn.disabled = true
 
     const defaultInnerText = editReloadBtn.innerText
     editReloadBtn.innerText = "Reloading..."
 
-    fetch("/query", {
-        method: "POST",
-        headers: {
-            "Content-Encoding": "deflate",
-            "Content-Type": "application/json",
-        },
-        body: await deflateCompress({
-            relationId: relationId,
-            downloadHistory: downloadHistoryData,
-            downloadTargets: [],
-            reload: true,
-        }),
-    })
-        .then(async (resp) => {
-            if (!resp.ok) {
-                showMessage("danger", `❌ Relation reload failed - ${resp.status}`, await resp.text())
-                return
-            }
+    const reloadRelationId = relationId
 
-            return resp.json()
-        })
+    call("query", {
+        relationId: relationId,
+        downloadHistory: downloadHistoryData,
+        downloadTargets: [],
+        reload: true,
+    })
         .then((data) => {
-            processFetchRelationData(data)
+            // ignore the answer if the relation was closed in the meantime
+            if (relationId === reloadRelationId) processFetchRelationData(data)
         })
         .catch((error) => {
             console.error(error)
-            showMessage("danger", "❌ Relation reload failed", error)
+            showMessage("danger", "❌ Relation reload failed", escapeHtml(describeError(error)))
         })
         .finally(() => {
             editReloadBtn.innerText = defaultInnerText
@@ -283,14 +296,14 @@ export const processRouteStops = (data) => {
         routeSummary.appendChild(
             createElementFromHTML(`
         <div class="route-summary-item">
-            <img class="stop-icon" src="/static/img/bus_stop.webp" alt="Bus stop icon" height="28">
+            <img class="stop-icon" src="static/img/bus_stop.webp" alt="Bus stop icon" height="28">
             <div class="stop-name">${styleStopName(getBusCollectionName(collection))}</div>
             <div class="stop-info">
                 ${
                     isPlatform
                         ? `<a class="stop-info-platform link-underline link-underline-opacity-0 link-underline-opacity-100-hover"
                     title="This stop has a platform"
-                    href="https://www.openstreetmap.org/${collection.platform.type}/${collection.platform.id}"
+                    href="https://www.openstreetmap.org/${encodeURIComponent(collection.platform.type)}/${encodeURIComponent(collection.platform.id)}"
                     target="_blank">P</a>`
                         : ""
                 }<!--
@@ -298,7 +311,7 @@ export const processRouteStops = (data) => {
                     isStop
                         ? `<a class="stop-info-stop link-underline link-underline-opacity-0 link-underline-opacity-100-hover"
                     title="This stop has a stopping position"
-                    href="https://www.openstreetmap.org/${collection.stop.type}/${collection.stop.id}"
+                    href="https://www.openstreetmap.org/${encodeURIComponent(collection.stop.type)}/${encodeURIComponent(collection.stop.id)}"
                     target="_blank">S</a>`
                         : ""
                 }
@@ -319,10 +332,10 @@ export const processRouteStops = (data) => {
             for (const [index, item] of allItems.entries()) {
                 if (index <= outerIndex) {
                     item.classList.add("route-summary-item-checked")
-                    allIcons[index].src = "/static/img/bus_stop_check.webp"
+                    allIcons[index].src = "static/img/bus_stop_check.webp"
                 } else {
                     item.classList.remove("route-summary-item-checked")
-                    allIcons[index].src = "/static/img/bus_stop.webp"
+                    allIcons[index].src = "static/img/bus_stop.webp"
                 }
             }
         }
@@ -333,93 +346,90 @@ sumitBackBtn.onclick = () => {
     switchView("edit")
 }
 
-submitUploadBtn.onclick = async () => {
+// Uploading needs an OpenStreetMap login; everything else works without one.
+export const updateUploadButton = () => {
+    const label = submitUploadBtn.querySelector(".upload-label")
+    if (getAccessToken()) {
+        label.innerText = "Upload to OSM"
+        submitUploadBtn.disabled = false
+    } else if (loginAvailable()) {
+        label.innerText = "Log in to upload"
+        submitUploadBtn.disabled = false
+    } else {
+        label.innerText = "Upload unavailable (login is not configured)"
+        submitUploadBtn.disabled = true
+    }
+}
+
+updateUploadButton()
+
+submitUploadBtn.onclick = () => {
+    if (!getAccessToken()) {
+        // come back to this relation after logging in
+        const url = new URL(window.location.href)
+        url.searchParams.set("relation", relationId)
+        window.history.replaceState(null, "", url)
+        login()
+        return
+    }
+
     submitUploadBtn.disabled = true
 
-    fetch("/upload_osm", {
-        method: "POST",
-        headers: {
-            "Content-Encoding": "deflate",
-            "Content-Type": "application/json",
-        },
-        body: await deflateCompress({
-            relationId: relationId,
-            route: routeData,
-            tags: relationTags,
-        }),
+    call("upload_osm", {
+        relationId: relationId,
+        route: routeData,
+        tags: relationTags,
+        accessToken: getAccessToken(),
     })
-        .then(async (resp) => {
-            if (!resp.ok) {
-                showMessage("danger", `❌ Upload failed - ${resp.status}`, await resp.text())
-                return
-            }
-
-            return resp.json()
-        })
         .then((data) => {
-            if (!data) return
-
             if (!data.ok) {
-                showMessage("danger", `❌ Upload failed - ${data.error_code}`, data.error_message)
+                showMessage("danger", `❌ Upload failed - ${data.error_code}`, escapeHtml(data.error_message))
                 return
             }
 
+            const changesetId = Number(data.changeset_id)
             showMessage(
                 "success",
                 "✅ Upload successful",
-                `The changeset <a href="https://www.openstreetmap.org/changeset/${data.changeset_id}" target="_blank">${data.changeset_id}</a> has been uploaded.<br><br><i>Something broke? Use <a href="https://revert.monicz.dev/?changesets=${data.changeset_id}" target="_blank">this tool</a> to revert it.</i>`,
+                `The changeset <a href="https://www.openstreetmap.org/changeset/${changesetId}" target="_blank">${changesetId}</a> has been uploaded.<br><br><i>Something broke? Use <a href="https://revert.monicz.dev/?changesets=${changesetId}" target="_blank">this tool</a> to revert it.</i>`,
             )
             unload()
         })
         .catch((error) => {
             console.error(error)
-            showMessage("danger", "❌ Upload failed", error)
+            showMessage("danger", "❌ Upload failed", escapeHtml(describeError(error)))
         })
         .finally(() => {
             submitUploadBtn.disabled = false
         })
 }
 
-submitDownloadBtn.onclick = async () => {
+submitDownloadBtn.onclick = () => {
     submitDownloadBtn.disabled = true
 
-    fetch("/download_osm_change", {
-        method: "POST",
-        headers: {
-            "Content-Encoding": "deflate",
-            "Content-Type": "application/json",
-        },
-        body: await deflateCompress({
-            relationId: relationId,
-            route: routeData,
-            tags: relationTags,
-        }),
+    call("download_osm_change", {
+        relationId: relationId,
+        route: routeData,
+        tags: relationTags,
     })
-        .then(async (resp) => {
-            if (!resp.ok) {
-                showMessage("danger", `❌ Download failed - ${resp.status}`, await resp.text())
-                return
-            }
-
-            return resp.blob()
-        })
-        .then((blob) => {
-            if (!blob) return
-
+        .then((osmChange) => {
             const a = document.createElement("a")
-            a.href = URL.createObjectURL(blob)
+            a.href = URL.createObjectURL(new Blob([osmChange], { type: "text/xml; charset=utf-8" }))
             a.download = `relatify_${relationId}_${new Date().toISOString().replace(/:/g, "_")}.osc`
             a.click()
+            URL.revokeObjectURL(a.href)
         })
         .catch((error) => {
             console.error(error)
-            showMessage("danger", "❌ Download failed", error)
+            showMessage("danger", "❌ Download failed", escapeHtml(describeError(error)))
         })
         .finally(() => {
             submitDownloadBtn.disabled = false
         })
 }
 
-// support &load=1 in query string
+// support ?relation=123 and &load=1 in query string
 const urlParams = new URLSearchParams(window.location.search)
-if (urlParams.get("load") === "1") loadRelationBtn.click()
+const urlRelation = (urlParams.get("relation") ?? "").match(/\d+/)
+if (urlRelation !== null) relationIdInput.value = urlRelation[0]
+if (urlParams.get("load") === "1" && relationIdInput.value) loadRelationBtn.click()

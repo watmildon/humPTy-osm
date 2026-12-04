@@ -1,13 +1,19 @@
+import { call } from "./api.js"
 import { hideDownloadBar, showDownloadBar } from "./map.js"
 import { processFetchRelationData, relationId } from "./menu.js"
-import { deflateCompress } from "./utils.js"
 
 export let downloadHistoryData = null
 export let downloadTriggersData = null
 let scheduledCells = []
 let downloadingCells = []
 
-let processDownloadTriggersAbortController = null
+// Requests to the worker cannot be cancelled; instead, each one remembers the
+// generation it was started in, and its answer is ignored if that has passed.
+let generation = 0
+
+const minRetryInterval = 1000
+const maxRetryInterval = 30000
+let retryInterval = minRetryInterval
 
 export function processRelationDownloadTriggers(fetchData) {
     if (fetchData) {
@@ -15,19 +21,13 @@ export function processRelationDownloadTriggers(fetchData) {
         downloadTriggersData = fetchData.downloadTriggers
 
         if (!fetchData.fetchMerge) {
-            if (processDownloadTriggersAbortController) {
-                processDownloadTriggersAbortController.abort()
-                processDownloadTriggersAbortController = null
-            }
+            generation++
 
             scheduledCells = []
             downloadingCells = []
         }
     } else {
-        if (processDownloadTriggersAbortController) {
-            processDownloadTriggersAbortController.abort()
-            processDownloadTriggersAbortController = null
-        }
+        generation++
 
         downloadHistoryData = null
         downloadTriggersData = null
@@ -58,30 +58,20 @@ export const processDownloadTriggers = async (_retrying = false) => {
 
     showDownloadBar()
 
-    processDownloadTriggersAbortController = new AbortController()
+    const requestGeneration = generation
 
-    fetch("/query", {
-        method: "POST",
-        headers: {
-            "Content-Encoding": "deflate",
-            "Content-Type": "application/json",
-        },
-        body: await deflateCompress({
-            relationId: relationId,
-            downloadHistory: downloadHistoryData,
-            downloadTargets: downloadingCells,
-        }),
-        signal: processDownloadTriggersAbortController.signal,
+    call("query", {
+        relationId: relationId,
+        downloadHistory: downloadHistoryData,
+        downloadTargets: downloadingCells,
     })
-        .then((resp) => {
-            if (!resp.ok) {
-                console.error(resp)
-                throw new Error("HTTP error")
+        .then((data) => {
+            if (requestGeneration !== generation) {
+                hideDownloadBar()
+                return
             }
 
-            return resp.json()
-        })
-        .then((data) => {
+            retryInterval = minRetryInterval
             processFetchRelationData(data)
 
             downloadingCells = []
@@ -90,13 +80,16 @@ export const processDownloadTriggers = async (_retrying = false) => {
             else hideDownloadBar()
         })
         .catch((error) => {
-            if (error.name !== "AbortError") {
-                console.error(error)
-                setTimeout(() => {
-                    processDownloadTriggers(true)
-                }, 1000)
-            } else {
+            if (requestGeneration !== generation) {
                 hideDownloadBar()
+                return
             }
+
+            // back off: the usual cause is a rate-limited or overloaded Overpass server
+            console.error(error)
+            setTimeout(() => {
+                processDownloadTriggers(true)
+            }, retryInterval)
+            retryInterval = Math.min(retryInterval * 2, maxRetryInterval)
         })
 }
