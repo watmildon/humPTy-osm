@@ -13,6 +13,8 @@
 //   relationVersion: 42,             // the relation version the changes started from
 //   downloadHistory: {...},          // which map cells were downloaded
 //   ways: { "123": true, ... },      // membership of every loaded way
+//   nodes: { "123": [1, 2, 3], ... },  // nodes of the pieces of ways in use (see wayPieces.js);
+//                                    // absent in drafts saved before it was added
 //   stops: ["node,456", ...],        // member stops, keyed as in busStopsLayer.js
 //   startWay: "123", stopWay: "789",
 // }

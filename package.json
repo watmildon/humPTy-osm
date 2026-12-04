@@ -7,7 +7,7 @@
   "type": "module",
   "scripts": {
     "serve": "node tools/serve.mjs",
-    "test": "node tests/test_pyodide.mjs"
+    "test": "node --test tests/test_way_pieces.mjs && node tests/test_pyodide.mjs"
   },
   "devDependencies": {
     "pyodide": "314.0.8"

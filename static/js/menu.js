@@ -7,7 +7,7 @@ import { map } from "./map.js"
 import { showMessage } from "./messageBox.js"
 import { createElementFromHTML, escapeHtml, getBusCollectionName } from "./utils.js"
 import { processRelationEndpointData, startWay, stopWay } from "./waysEndpoint.js"
-import { getWayMembers, processRelationWaysData, removeMembersList, waysData } from "./waysLayer.js"
+import { getWaysForDraft, processRelationWaysData, removeMembersList, waysData } from "./waysLayer.js"
 import { routeData } from "./waysRoute.js"
 
 const busAnimationElement = document.getElementById("bus-animation")
@@ -125,7 +125,7 @@ const saveCurrentDraft = () => {
         nameOrRef: relationNameOrRef,
         relationVersion: baseRelationVersion,
         downloadHistory: downloadHistoryData,
-        ways: getWayMembers(),
+        ...getWaysForDraft(),
         stops: getStopMembers(),
         startWay: startWay?.id ?? null,
         stopWay: stopWay?.id ?? null,
@@ -249,7 +249,7 @@ export const processFetchRelationData = (data, draft = null) => {
 
     // order is important here
     processRelationEndpointData(data, draft)
-    processRelationWaysData(data, draft?.ways)
+    processRelationWaysData(data, draft)
 
     // order is not important here
     processRelationDownloadTriggers(data)

@@ -1,5 +1,6 @@
 import { map, openInOpenStreetMap } from "./map.js"
 import { onUserEdit } from "./menu.js"
+import { findPiece } from "./wayPieces.js"
 import { requestCalcBusRoute } from "./waysRoute.js"
 
 let startMarker = null
@@ -9,22 +10,25 @@ let popup = null
 export let startWay = null
 export let stopWay = null
 
-// saved ({ startWay, stopWay } way ids) replaces the endpoints in fetchData,
-// as when restoring a draft; a saved way that no longer exists is replaced too.
+// saved (a draft: { startWay, stopWay } way ids, and nodes) replaces the
+// endpoints in fetchData; a saved way that cannot be found is replaced too.
+// The pieces may be cut differently in fetchData, so an endpoint whose piece
+// is gone moves to the new piece covering most of it (see wayPieces.js).
 export function processRelationEndpointData(fetchData, saved = null) {
     if (fetchData) {
         if (saved) {
             clearPopup()
-            setStartMarker(fetchData.ways[saved.startWay] ?? fetchData.startWay)
-            setStopMarker(fetchData.ways[saved.stopWay] ?? fetchData.stopWay)
+            const savedPiece = (id) => (id ? findPiece({ id, nodes: saved.nodes?.[id] }, fetchData.ways) : null)
+            setStartMarker(savedPiece(saved.startWay) ?? fetchData.startWay)
+            setStopMarker(savedPiece(saved.stopWay) ?? fetchData.stopWay)
         } else if (fetchData.fetchMerge) {
             if (startWay && !fetchData.ways[startWay.id]) {
-                setStartMarker(null)
+                setStartMarker(findPiece(startWay, fetchData.ways))
                 clearPopup()
             }
 
             if (stopWay && !fetchData.ways[stopWay.id]) {
-                setStopMarker(null)
+                setStopMarker(findPiece(stopWay, fetchData.ways))
                 clearPopup()
             }
         } else {

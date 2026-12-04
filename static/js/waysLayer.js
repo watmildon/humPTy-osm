@@ -2,6 +2,7 @@ import { updateBusStopsVisibility } from "./busStopsLayer.js"
 import { downloadTrigger } from "./downloadTriggers.js"
 import { canvasRenderer, map } from "./map.js"
 import { onUserEdit } from "./menu.js"
+import { carryOverMembership, piecesForDraft, piecesFromDraft } from "./wayPieces.js"
 import { showContextMenu, startWay, stopWay } from "./waysEndpoint.js"
 import { requestCalcBusRoute } from "./waysRoute.js"
 
@@ -19,29 +20,19 @@ const waysLayer = L.layerGroup().addTo(map)
 
 let idGroupMap = new Map()
 
-// Membership of every loaded way, as { wayId: member }.
-export const getWayMembers = () =>
-    Object.fromEntries(Object.values(waysData ?? {}).map((way) => [way.id, way.member]))
+// What a draft keeps of the ways: { ways, nodes } (see wayPieces.js).
+export const getWaysForDraft = () => piecesForDraft(waysData, [startWay?.id, stopWay?.id])
 
-// savedMembers (from getWayMembers) replaces the membership in fetchData, as
-// when restoring a draft. A merge keeps the membership of the loaded ways.
-export function processRelationWaysData(fetchData, savedMembers = null) {
+// A draft ({ ways, nodes } from getWaysForDraft) replaces the membership in
+// fetchData, as when restoring it. A merge keeps the membership of the loaded
+// ways. Either way it is carried over by position, as the pieces may be cut
+// differently in fetchData.
+export function processRelationWaysData(fetchData, draft = null) {
     if (fetchData) {
-        if (savedMembers || fetchData.fetchMerge) {
-            const memberMap = new Map()
-
-            for (const [id, member] of Object.entries(savedMembers ?? getWayMembers())) {
-                memberMap.set(id, member)
-                memberMap.set(id.split("_")[0], member)
-            }
-
+        if (draft || fetchData.fetchMerge) {
+            const previous = draft ? piecesFromDraft(draft) : Object.values(waysData ?? {})
             waysData = fetchData.ways
-
-            for (const way of Object.values(waysData)) {
-                const memberCandidates = [memberMap.get(way.id), memberMap.get(way.id.split("_")[0])]
-
-                way.member = memberCandidates.find((m) => m !== undefined) || false
-            }
+            carryOverMembership(previous, waysData)
         } else {
             waysData = fetchData.ways
         }
@@ -49,7 +40,7 @@ export function processRelationWaysData(fetchData, savedMembers = null) {
 
     onWaysDataChanged()
 
-    if (waysData && (savedMembers || !fetchData.fetchMerge)) {
+    if (waysData && (draft || !fetchData.fetchMerge)) {
         fitToBounds(fetchData.bounds)
     }
 }
