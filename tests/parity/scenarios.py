@@ -138,6 +138,7 @@ def normalize(name: str, value):
     if name.startswith(('query', 'merge')):
         value = dict(value)
         value.pop('overpassTimestamp', None)  # added by the port
+        value.pop('relationVersion', None)  # added by the port
         # the session is random, and cells come out of a set
         value['downloadHistory'] = {
             'history': [sorted(cells, key=lambda c: (c['x'], c['y'])) for cells in value['downloadHistory']['history']]

@@ -1,6 +1,6 @@
 // Page entry point.
 import { config } from "../../config.js"
-import { completeLogin, fetchUser, login, loginAvailable, logout } from "./auth.js"
+import { completeLogin, fetchUser, loginAvailable, logout } from "./auth.js"
 import { showMessage } from "./messageBox.js"
 import { applySettings } from "./settings.js"
 import { escapeHtml } from "./utils.js"
@@ -11,7 +11,7 @@ const loginError = await completeLogin()
 
 applySettings().catch((error) => console.error(error))
 
-const { updateUploadButton } = await import("./menu.js")
+const { loginAndReturn, updateUploadButton } = await import("./menu.js")
 
 if (loginError) showMessage("danger", "❌ Login failed", escapeHtml(loginError))
 
@@ -33,7 +33,7 @@ const renderUser = (user) => {
         const button = document.createElement("button")
         button.className = "btn btn-sm btn-light"
         button.innerText = "Login with OpenStreetMap"
-        button.onclick = () => login()
+        button.onclick = () => loginAndReturn()
         userBox.appendChild(button)
         return
     }

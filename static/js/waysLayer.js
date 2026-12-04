@@ -1,6 +1,7 @@
 import { updateBusStopsVisibility } from "./busStopsLayer.js"
 import { downloadTrigger } from "./downloadTriggers.js"
 import { canvasRenderer, map } from "./map.js"
+import { onUserEdit } from "./menu.js"
 import { showContextMenu, startWay, stopWay } from "./waysEndpoint.js"
 import { requestCalcBusRoute } from "./waysRoute.js"
 
@@ -18,16 +19,20 @@ const waysLayer = L.layerGroup().addTo(map)
 
 let idGroupMap = new Map()
 
-export function processRelationWaysData(fetchData) {
+// Membership of every loaded way, as { wayId: member }.
+export const getWayMembers = () =>
+    Object.fromEntries(Object.values(waysData ?? {}).map((way) => [way.id, way.member]))
+
+// savedMembers (from getWayMembers) replaces the membership in fetchData, as
+// when restoring a draft. A merge keeps the membership of the loaded ways.
+export function processRelationWaysData(fetchData, savedMembers = null) {
     if (fetchData) {
-        if (fetchData.fetchMerge) {
+        if (savedMembers || fetchData.fetchMerge) {
             const memberMap = new Map()
 
-            if (waysData) {
-                for (const way of Object.values(waysData)) {
-                    memberMap.set(way.id, way.member)
-                    memberMap.set(way.id.split("_")[0], way.member)
-                }
+            for (const [id, member] of Object.entries(savedMembers ?? getWayMembers())) {
+                memberMap.set(id, member)
+                memberMap.set(id.split("_")[0], member)
             }
 
             waysData = fetchData.ways
@@ -44,7 +49,7 @@ export function processRelationWaysData(fetchData) {
 
     onWaysDataChanged()
 
-    if (waysData && !fetchData?.fetchMerge) {
+    if (waysData && (savedMembers || !fetchData.fetchMerge)) {
         fitToBounds(fetchData.bounds)
     }
 }
@@ -172,6 +177,7 @@ const addWay = (way) => {
         waysData[way.id].member = newMember
         removeGroupFromLayers(way.id)
         onWaysDataChanged()
+        onUserEdit()
 
         if (newMember) downloadTrigger(way.id)
     }
@@ -214,6 +220,7 @@ export const removeMembersList = (wayIds) => {
     }
 
     onWaysDataChanged()
+    onUserEdit()
 }
 
 const addGroupToLayers = (id, group) => {

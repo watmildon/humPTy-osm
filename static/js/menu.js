@@ -1,12 +1,13 @@
 import { call, describeError, onEngineStatus } from "./api.js"
 import { getAccessToken, login, loginAvailable } from "./auth.js"
-import { busStopData, processBusStopData } from "./busStopsLayer.js"
+import { busStopData, getStopMembers, processBusStopData } from "./busStopsLayer.js"
 import { downloadHistoryData, processRelationDownloadTriggers } from "./downloadTriggers.js"
+import { listDrafts, loadDraft, removeDraft, saveDraft } from "./drafts.js"
 import { map } from "./map.js"
 import { showMessage } from "./messageBox.js"
 import { createElementFromHTML, escapeHtml, getBusCollectionName } from "./utils.js"
-import { processRelationEndpointData } from "./waysEndpoint.js"
-import { processRelationWaysData, removeMembersList, waysData } from "./waysLayer.js"
+import { processRelationEndpointData, startWay, stopWay } from "./waysEndpoint.js"
+import { getWayMembers, processRelationWaysData, removeMembersList, waysData } from "./waysLayer.js"
 import { routeData } from "./waysRoute.js"
 
 const busAnimationElement = document.getElementById("bus-animation")
@@ -20,6 +21,9 @@ const editReloadBtn = document.querySelector("#view-edit .btn-reload")
 const editTags = document.getElementById("edit-tags")
 const editWarnings = document.getElementById("edit-warnings")
 const editDataAge = document.getElementById("edit-data-age")
+const editDraftNotice = document.getElementById("edit-draft-notice")
+const draftsElement = document.getElementById("drafts")
+const draftsList = document.getElementById("drafts-list")
 const engineStatus = document.getElementById("engine-status")
 const editSubmitBtn = document.querySelector("#view-edit .btn-next")
 const sumitBackBtn = document.querySelector("#view-submit .btn-back")
@@ -30,6 +34,16 @@ const submitDownloadBtn = document.querySelector("#view-submit .btn-download")
 export let relationId = null
 export let relationTags = null
 let activeView = "load"
+
+// Unsaved changes (see drafts.js). Once the user changes something, every
+// change is saved as a draft until it is uploaded or discarded.
+let edited = false
+let relationNameOrRef = ""
+let baseRelationVersion = null // the relation version the changes started from
+let draftSaveFailed = false
+
+// After logging in to upload, go straight back to the summary.
+let resumeSubmit = false
 
 const switchView = (name) => {
     const className = `view-${name}`
@@ -51,10 +65,15 @@ relationIdInput.addEventListener("input", (e) => {
 
 loadRelationForm.addEventListener("submit", (e) => {
     e.preventDefault()
+    loadRelation(Number.parseInt(relationIdInput.value), { restoreDraft: true })
+})
 
+// Loads the relation; with restoreDraft, unsaved changes to it are restored.
+const loadRelation = (id, { restoreDraft }) => {
     if (loadRelationBtn.classList.contains("is-loading")) return
 
-    relationId = Number.parseInt(relationIdInput.value)
+    relationId = id
+    relationIdInput.value = `${id}`
     relationIdInput.disabled = true
     loadRelationBtn.classList.add("btn-secondary")
     loadRelationBtn.classList.add("is-loading")
@@ -65,12 +84,20 @@ loadRelationForm.addEventListener("submit", (e) => {
     for (const relationUrlElement of relationUrlElements)
         relationUrlElement.href = `https://www.openstreetmap.org/relation/${relationId}`
 
-    call("query", { relationId: relationId })
+    // A draft is restored on fresh data: the same map cells are downloaded
+    // again, as the reload button does, and the saved decisions put back.
+    const draft = restoreDraft ? loadDraft(id) : null
+    const request = draft?.downloadHistory
+        ? { relationId: id, downloadHistory: draft.downloadHistory, downloadTargets: [], reload: true }
+        : { relationId: id }
+
+    call("query", request)
         .then((data) => {
-            processFetchRelationData(data)
+            processFetchRelationData(data, draft)
         })
         .catch((error) => {
             console.error(error)
+            resumeSubmit = false
             showMessage("danger", "❌ Relation load failed", escapeHtml(describeError(error)))
         })
         .finally(() => {
@@ -79,7 +106,119 @@ loadRelationForm.addEventListener("submit", (e) => {
             loadRelationBtn.classList.remove("is-loading")
             loadRelationBtn.innerHTML = "Load"
         })
-})
+}
+
+const formatSavedAt = (savedAt) =>
+    new Date(savedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })
+
+// Called by the layers after each change the user makes.
+export const onUserEdit = () => {
+    edited = true
+    saveCurrentDraft()
+}
+
+const saveCurrentDraft = () => {
+    if (!edited || relationId === null || !waysData) return
+
+    const saved = saveDraft({
+        relationId: relationId,
+        nameOrRef: relationNameOrRef,
+        relationVersion: baseRelationVersion,
+        downloadHistory: downloadHistoryData,
+        ways: getWayMembers(),
+        stops: getStopMembers(),
+        startWay: startWay?.id ?? null,
+        stopWay: stopWay?.id ?? null,
+    })
+
+    if (!saved && !draftSaveFailed)
+        showDraftNotice(
+            "alert-warning",
+            "⚠️ Your changes could not be saved in this browser (its storage is full or turned off), so they will be lost if this page is closed.",
+        )
+    draftSaveFailed = !saved
+}
+
+const showDraftNotice = (alertClass, text, { discardButton = false } = {}) => {
+    editDraftNotice.innerHTML = ""
+    editDraftNotice.className = `small py-1 px-2 mb-2 alert ${alertClass}`
+
+    const message = document.createElement("div")
+    message.innerText = text
+    editDraftNotice.appendChild(message)
+
+    if (discardButton) {
+        const button = document.createElement("button")
+        button.className = "btn btn-sm btn-outline-danger mt-1"
+        button.innerText = "Discard my changes"
+        button.onclick = () => {
+            if (!confirm("Discard your changes to this relation and load it as it is on OpenStreetMap?")) return
+
+            const id = relationId
+            removeDraft(id)
+            unload()
+            loadRelation(id, { restoreDraft: false })
+        }
+        editDraftNotice.appendChild(button)
+    }
+}
+
+const hideDraftNotice = () => {
+    editDraftNotice.innerHTML = ""
+    editDraftNotice.className = "small py-1 px-2 mb-2 d-none"
+}
+
+const showRestoredNotice = (draft, currentVersion) => {
+    const when = formatSavedAt(draft.savedAt)
+    const changed = draft.relationVersion != null && currentVersion != null && draft.relationVersion !== currentVersion
+
+    if (changed)
+        showDraftNotice(
+            "alert-warning",
+            `⚠️ Restored your unsaved changes from ${when}. The relation has been changed on OpenStreetMap since then (version ${draft.relationVersion} → ${currentVersion}). Uploading replaces its ways and stops with yours, so check them against the current version first.`,
+            { discardButton: true },
+        )
+    else showDraftNotice("alert-secondary", `Restored your unsaved changes from ${when}.`, { discardButton: true })
+}
+
+// Lists the drafts on the load view, so changes can be found again after a
+// crash or a power cut without remembering the relation ID.
+const renderDraftsList = () => {
+    const drafts = listDrafts()
+    draftsList.innerHTML = ""
+    draftsElement.classList.toggle("d-none", drafts.length === 0)
+
+    for (const draft of drafts) {
+        const item = document.createElement("div")
+        item.className = "list-group-item d-flex align-items-center p-0"
+
+        const open = document.createElement("button")
+        open.className = "btn btn-link btn-sm text-start text-decoration-none flex-grow-1 px-2 py-1"
+        open.title = "Continue editing"
+        const name = document.createElement("div")
+        name.innerText = draft.nameOrRef ? `#${draft.relationId} · ${draft.nameOrRef}` : `#${draft.relationId}`
+        const savedAt = document.createElement("div")
+        savedAt.className = "text-muted"
+        savedAt.innerText = `saved ${formatSavedAt(draft.savedAt)}`
+        open.append(name, savedAt)
+        open.onclick = () => loadRelation(draft.relationId, { restoreDraft: true })
+
+        const discard = document.createElement("button")
+        discard.className = "btn btn-sm btn-link text-danger text-decoration-none px-2"
+        discard.title = "Discard these changes"
+        discard.innerText = "✕"
+        discard.onclick = () => {
+            if (!confirm(`Discard your unsaved changes to relation ${draft.relationId}?`)) return
+            removeDraft(draft.relationId)
+            renderDraftsList()
+        }
+
+        item.append(open, discard)
+        draftsList.appendChild(item)
+    }
+}
+
+renderDraftsList()
 
 // The Python runtime is downloaded on the first visit; show what is happening.
 onEngineStatus((status) => {
@@ -96,18 +235,30 @@ onEngineStatus((status) => {
     engineStatus.classList.toggle("text-danger", status.stage === "failed")
 })
 
-export const processFetchRelationData = (data) => {
+// With a draft, its changes replace the membership in data.
+export const processFetchRelationData = (data, draft = null) => {
+    if (draft) {
+        edited = true
+        baseRelationVersion = draft.relationVersion ?? null
+    } else if (!edited) baseRelationVersion = data.relationVersion ?? null
+
+    relationNameOrRef = data.nameOrRef ?? ""
     processRelationTags(data)
     processDataAge(data)
     switchView("edit")
 
     // order is important here
-    processRelationEndpointData(data)
-    processRelationWaysData(data)
+    processRelationEndpointData(data, draft)
+    processRelationWaysData(data, draft?.ways)
 
     // order is not important here
     processRelationDownloadTriggers(data)
-    processBusStopData(data)
+    processBusStopData(data, draft?.stops)
+
+    if (draft) showRestoredNotice(draft, data.relationVersion)
+
+    // the download history may have grown
+    saveCurrentDraft()
 }
 
 // Edits are built on the Overpass data, so warn when the server is behind.
@@ -226,7 +377,12 @@ export const processRouteWarnings = (data) => {
 
     editSubmitBtn.classList.toggle("mt-2", data.warnings.length > 0)
 
-    if (highestSeverityLevel === 0) editSubmitBtn.classList.remove("d-none")
+    if (highestSeverityLevel === 0) {
+        editSubmitBtn.classList.remove("d-none")
+        if (resumeSubmit) switchView("submit")
+    }
+
+    resumeSubmit = false
 }
 
 const unload = () => {
@@ -238,6 +394,11 @@ const unload = () => {
     processBusStopData(null)
 
     relationId = null
+    edited = false
+    baseRelationVersion = null
+    draftSaveFailed = false
+    hideDraftNotice()
+    renderDraftsList()
 }
 
 editBackBtn.onclick = unload
@@ -346,6 +507,21 @@ sumitBackBtn.onclick = () => {
     switchView("edit")
 }
 
+// Logging in leaves the page. Any changes are already saved as a draft; come
+// back to the open relation, restore them and, with toSummary, return to the
+// summary to upload.
+export const loginAndReturn = ({ toSummary = false } = {}) => {
+    if (relationId !== null) {
+        saveCurrentDraft()
+        const url = new URL(window.location.href)
+        url.searchParams.set("relation", relationId)
+        url.searchParams.set("load", "1")
+        if (toSummary) url.searchParams.set("upload", "1")
+        window.history.replaceState(null, "", url)
+    }
+    login()
+}
+
 // Uploading needs an OpenStreetMap login; everything else works without one.
 export const updateUploadButton = () => {
     const label = submitUploadBtn.querySelector(".upload-label")
@@ -365,11 +541,7 @@ updateUploadButton()
 
 submitUploadBtn.onclick = () => {
     if (!getAccessToken()) {
-        // come back to this relation after logging in
-        const url = new URL(window.location.href)
-        url.searchParams.set("relation", relationId)
-        window.history.replaceState(null, "", url)
-        login()
+        loginAndReturn({ toSummary: true })
         return
     }
 
@@ -393,6 +565,7 @@ submitUploadBtn.onclick = () => {
                 "✅ Upload successful",
                 `The changeset <a href="https://www.openstreetmap.org/changeset/${changesetId}" target="_blank">${changesetId}</a> has been uploaded.<br><br><i>Something broke? Use <a href="https://revert.monicz.dev/?changesets=${changesetId}" target="_blank">this tool</a> to revert it.</i>`,
             )
+            removeDraft(relationId)
             unload()
         })
         .catch((error) => {
@@ -432,4 +605,15 @@ submitDownloadBtn.onclick = () => {
 const urlParams = new URLSearchParams(window.location.search)
 const urlRelation = (urlParams.get("relation") ?? "").match(/\d+/)
 if (urlRelation !== null) relationIdInput.value = urlRelation[0]
-if (urlParams.get("load") === "1" && relationIdInput.value) loadRelationBtn.click()
+
+// &upload=1 is set before logging in to upload; it applies to this page load only
+if (urlParams.has("upload")) {
+    const url = new URL(window.location.href)
+    url.searchParams.delete("upload")
+    window.history.replaceState(null, "", url)
+}
+
+if (urlParams.get("load") === "1" && relationIdInput.value) {
+    resumeSubmit = urlParams.get("upload") === "1"
+    loadRelationBtn.click()
+}

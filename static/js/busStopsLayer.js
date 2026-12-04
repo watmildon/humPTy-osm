@@ -1,5 +1,6 @@
 import { clearBusStopsPopup, showContextMenu } from "./busStopsContext.js"
 import { map } from "./map.js"
+import { onUserEdit } from "./menu.js"
 import { getBusCollectionName } from "./utils.js"
 import { waysRBush } from "./waysLayer.js"
 import { requestCalcBusRoute } from "./waysRoute.js"
@@ -9,24 +10,32 @@ export let busStopData = null
 const inactiveBusStopsLayer = L.layerGroup().addTo(map)
 const activeBusStopsLayer = L.layerGroup().addTo(map)
 
-export function processBusStopData(fetchData) {
-    if (fetchData) {
-        if (fetchData.fetchMerge) {
-            const memberSet = new Set()
+// The member stops, as "type,id" of the platform (or of the stop when there
+// is no platform).
+export const getStopMembers = () => {
+    const members = []
 
-            if (busStopData) {
-                for (const entry of busStopData) {
-                    if (entry.platform) {
-                        if (entry.platform.member) {
-                            memberSet.add(`${entry.platform.type},${entry.platform.id}`)
-                        }
-                    } else if (entry.stop) {
-                        if (entry.stop.member) {
-                            memberSet.add(`${entry.stop.type},${entry.stop.id}`)
-                        }
-                    }
-                }
+    for (const entry of busStopData ?? []) {
+        if (entry.platform) {
+            if (entry.platform.member) {
+                members.push(`${entry.platform.type},${entry.platform.id}`)
             }
+        } else if (entry.stop) {
+            if (entry.stop.member) {
+                members.push(`${entry.stop.type},${entry.stop.id}`)
+            }
+        }
+    }
+
+    return members
+}
+
+// savedMembers (from getStopMembers) replaces the membership in fetchData, as
+// when restoring a draft. A merge keeps the membership of the loaded stops.
+export function processBusStopData(fetchData, savedMembers = null) {
+    if (fetchData) {
+        if (savedMembers || fetchData.fetchMerge) {
+            const memberSet = new Set(savedMembers ?? getStopMembers())
 
             busStopData = fetchData.busStops
 
@@ -88,6 +97,7 @@ const setMemberState = (i, member) => {
     }
 
     onBusStopDataChanged()
+    onUserEdit()
 }
 
 function createBusStopIcon(iconUrl, size) {

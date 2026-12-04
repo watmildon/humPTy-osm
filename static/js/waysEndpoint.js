@@ -1,4 +1,5 @@
 import { map, openInOpenStreetMap } from "./map.js"
+import { onUserEdit } from "./menu.js"
 import { requestCalcBusRoute } from "./waysRoute.js"
 
 let startMarker = null
@@ -8,9 +9,15 @@ let popup = null
 export let startWay = null
 export let stopWay = null
 
-export function processRelationEndpointData(fetchData) {
+// saved ({ startWay, stopWay } way ids) replaces the endpoints in fetchData,
+// as when restoring a draft; a saved way that no longer exists is replaced too.
+export function processRelationEndpointData(fetchData, saved = null) {
     if (fetchData) {
-        if (fetchData.fetchMerge) {
+        if (saved) {
+            clearPopup()
+            setStartMarker(fetchData.ways[saved.startWay] ?? fetchData.startWay)
+            setStopMarker(fetchData.ways[saved.stopWay] ?? fetchData.stopWay)
+        } else if (fetchData.fetchMerge) {
             if (startWay && !fetchData.ways[startWay.id]) {
                 setStartMarker(null)
                 clearPopup()
@@ -118,11 +125,13 @@ export function showContextMenu(e, way) {
 
     setStartButton.onclick = () => {
         setStartMarker(way)
+        onUserEdit()
         popup.close()
     }
 
     setStopButton.onclick = () => {
         setStopMarker(way)
+        onUserEdit()
         popup.close()
     }
 

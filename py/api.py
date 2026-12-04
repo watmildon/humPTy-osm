@@ -55,13 +55,17 @@ async def configure(model: dict) -> dict:
 
 
 async def query(model: dict) -> dict:
-    result = to_jsonable(await _query(model))
+    fetch_relation, relation_version = await _query(model)
+    result = to_jsonable(fetch_relation)
     # Not part of the original response: lets the page warn about stale data.
     result['overpassTimestamp'] = _OVERPASS.last_timestamp
+    # Not part of the original response: saved drafts record it, so the page
+    # can tell when the relation was changed on OpenStreetMap after a draft.
+    result['relationVersion'] = relation_version
     return result
 
 
-async def _query(model: dict) -> FetchRelation:
+async def _query(model: dict) -> tuple[FetchRelation, int | None]:
     relation_id = int(model['relationId'])
     reload = bool(model.get('reload', False))
     print(f'🔍 Querying relation ({relation_id})')
@@ -111,7 +115,7 @@ async def _query(model: dict) -> FetchRelation:
     with print_run_time('Assigning members for stops'):
         bus_stop_collections = assign_none_members(bus_stop_collections, relation)
 
-    return FetchRelation(
+    fetch_relation = FetchRelation(
         fetchMerge=len(download_hist.history) > 1 or reload,
         nameOrRef=relation_tags.get('name', relation_tags.get('ref', '')).strip(),
         bounds=bounds,
@@ -123,6 +127,7 @@ async def _query(model: dict) -> FetchRelation:
         ways=ways,
         busStops=bus_stop_collections,
     )
+    return fetch_relation, relation.get('version')
 
 
 async def calc_route(model: dict):

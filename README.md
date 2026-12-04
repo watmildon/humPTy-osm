@@ -11,6 +11,7 @@ Status: an early port. Loading, editing, route calculation and `.osc` export are
 - **Overpass endpoints are a user setting.** Settings takes a list of interpreter URLs, stored in the browser. They are tried in order, moving on when a server is unreachable, overloaded or rate limiting.
 - **Overpass failures are explained** (rate limited, overloaded, unreachable) instead of surfacing as a 500 error.
 - **Data age is shown.** Edits are built on Overpass data, so the editor shows how old that data is and warns when it is more than 30 minutes behind.
+- **Unsaved changes are kept in the browser.** Every change is saved to `localStorage` straight away, one draft per relation, so it survives the login redirect, a reload, a crash or a power cut. Loading the relation again restores it on fresh data; the load screen lists the drafts, and the editor warns when the relation has changed on OpenStreetMap since. A draft is removed when it is uploaded or discarded.
 - **Login is only needed to upload.** Loading, editing and downloading an `.osc` file work without an account. Login uses OAuth 2 with PKCE; there is no client secret.
 - **OSM text is escaped** before it is put on the page, and a content security policy restricts scripts to this site. The login token lives in `localStorage`, so this matters more here than on the original.
 - **Route calculation is single-threaded** with a 5 second limit, where the server used a process pool with a 3 second limit.
