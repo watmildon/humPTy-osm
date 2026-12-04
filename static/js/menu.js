@@ -18,7 +18,8 @@ const relationIdInput = loadRelationForm.querySelector("input[name=relation-id]"
 const relationIdElements = document.querySelectorAll(".view .relation-id")
 const relationUrlElements = document.querySelectorAll(".view .relation-url")
 const editBackBtn = document.querySelector("#view-edit .btn-back")
-const editReloadBtn = document.querySelector("#view-edit .btn-reload")
+const editStartOverBtn = document.querySelector("#view-edit .btn-start-over")
+const editRefreshBtn = document.querySelector("#view-edit .btn-refresh")
 const editTags = document.getElementById("edit-tags")
 const editWarnings = document.getElementById("edit-warnings")
 const editDataAge = document.getElementById("edit-data-age")
@@ -433,7 +434,39 @@ const startOver = () => {
     loadRelation(id, { restoreDraft: false })
 }
 
-editReloadBtn.onclick = startOver
+editStartOverBtn.onclick = startOver
+
+// Downloads the map data again (the same cells) and keeps the changes and
+// what can be undone: to pick up what was changed on OpenStreetMap in the
+// meantime, as after a conflict on upload.
+editRefreshBtn.onclick = () => {
+    const buttons = [editBackBtn, editStartOverBtn, editRefreshBtn]
+    for (const button of buttons) button.disabled = true
+
+    const defaultInnerText = editRefreshBtn.innerText
+    editRefreshBtn.innerText = "Refreshing..."
+
+    const refreshRelationId = relationId
+
+    call("query", {
+        relationId: relationId,
+        downloadHistory: downloadHistoryData,
+        downloadTargets: [],
+        reload: true,
+    })
+        .then((data) => {
+            // ignore the answer if the relation was closed in the meantime
+            if (relationId === refreshRelationId) processFetchRelationData(data)
+        })
+        .catch((error) => {
+            console.error(error)
+            showMessage("danger", "❌ Refreshing the map data failed", escapeHtml(describeError(error)))
+        })
+        .finally(() => {
+            editRefreshBtn.innerText = defaultInnerText
+            for (const button of buttons) button.disabled = false
+        })
+}
 
 editSubmitBtn.onclick = () => {
     switchView("submit")

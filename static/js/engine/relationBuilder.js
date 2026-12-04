@@ -265,7 +265,7 @@ export const buildOsmChange = async (relationId, route, includeChangesetId, sour
                     // first and last node, the way is not what was split.
                     const nd = [wayData.nd ?? []].flat()
                     if (nd.length > 0 && Number(nd[0]["@ref"]) === piece.nodes[0] && Number(nd.at(-1)["@ref"]) === piece.nodes.at(-1))
-                        throw new ApiError(409, `Conflict: Way ${wayId} was modified. Go back and click the relation reload button.`)
+                        throw new ApiError(409, `Conflict: Way ${wayId} was modified. Go back and click "Refresh map data", then check the route there.`)
                     change.osmChange.modify.way.push(newData)
                 } else {
                     newData["@id"] = uniqueIds.get(pieceId)
