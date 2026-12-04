@@ -90,15 +90,15 @@ export function showContextMenu(latLng, way) {
         `
             <div class="btn-group text-center">
                 <button class="btn btn-sm btn-light d-flex flex-column align-items-center" id="ep-set-start">
-                    <img class="mb-1" src="static/img/start.webp" width="24" alt="Start icon">
+                    <img class="mb-1" src="static/img/pins/start.svg" width="24" alt="">
                     <div>Set <b>START</b></div>
                 </button>
                 <button class="btn btn-sm btn-light d-flex flex-column align-items-center" id="ep-set-stop">
-                    <img class="mb-1" src="static/img/finish.webp" width="24" alt="Finish icon">
+                    <img class="mb-1" src="static/img/pins/finish.svg" width="24" alt="">
                     <div>Set <b>END</b></div>
                 </button>
                 <button class="btn btn-sm btn-light d-flex flex-column align-items-center" id="ep-open-osm">
-                    <img class="mb-1" src="static/img/brands/openstreetmap.webp" width="24" alt="OpenStreetMap logo">
+                    <img class="mb-1" src="static/img/brands/openstreetmap.svg" width="24" alt="OpenStreetMap logo">
                     <div>Inspect</div>
                 </button>
             </div>`,

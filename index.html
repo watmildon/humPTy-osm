@@ -128,7 +128,7 @@
           </h5>
           <div class="body">
             <div class="d-flex justify-content-between mb-2">
-              <button class="btn btn-link btn-back p-0">« Select new route</button>
+              <button class="btn btn-link btn-back p-0"><span class="ph ph-arrow-left" aria-hidden="true"></span> Select new route</button>
               <button class="btn btn-link btn-start-over p-0">↻ Start over</button>
             </div>
             <div class="mb-2">
@@ -162,7 +162,7 @@
             <a class="relation-url" target="_blank" rel="noopener">🔗</a>
           </h5>
           <div class="body">
-            <button class="btn btn-link btn-back p-0 mb-2">« Go back</button>
+            <button class="btn btn-link btn-back p-0 mb-2"><span class="ph ph-arrow-left" aria-hidden="true"></span> Go back</button>
 
             <div class="alert alert-light text-center small py-1 px-2 mb-2">
               Clicking on the stops doesn't do anything.<br>
@@ -174,12 +174,12 @@
             <div class="actions">
               <div class="mb-1">
                 <button class="btn btn-primary btn-upload w-100">
-                  <img src="static/img/brands/openstreetmap.webp" class="icon" alt="OpenStreetMap logo" height="22">
+                  <img src="static/img/brands/openstreetmap.svg" class="icon icon-on-dark" alt="OpenStreetMap logo" height="20">
                   <span class="upload-label">Upload to OSM</span>
                 </button>
               </div>
               <div>
-                <button class="btn btn-sm btn-secondary btn-download w-100">💾 Download .osc</button>
+                <button class="btn btn-sm btn-secondary btn-download w-100"><span class="ph ph-floppy" aria-hidden="true"></span> Download .osc</button>
               </div>
             </div>
           </div>
@@ -254,9 +254,8 @@
 
         <div class="modal-body">
           <p>
-            This browser port is by watmilson. It is based on
-            <a href="https://github.com/Zaczero/osm-relatify" target="_blank" rel="noopener">osm-relatify</a>,
-            the original application by Kamil Monicz. Both are free software under the AGPL-3.0 licence.
+            This browser port is by watmildon. It is based on
+            <a href="https://github.com/Zaczero/osm-relatify" target="_blank" rel="noopener">osm-relatify</a>
           </p>
           <p>It uses these open source projects:</p>
 
@@ -279,6 +278,14 @@
               <tr>
                 <td><a href="https://maplibre.org/" target="_blank" rel="noopener">MapLibre GL JS</a></td>
                 <td><a href="https://github.com/maplibre/maplibre-gl-js/blob/main/LICENSE.txt" target="_blank" rel="noopener">BSD 3-Clause</a></td>
+              </tr>
+              <tr>
+                <td><a href="https://pinhead.ink/" target="_blank" rel="noopener">Pinhead</a> (map pin symbols)</td>
+                <td><a href="https://github.com/waysidemapping/pinhead/blob/main/LICENSE" target="_blank" rel="noopener">CC0 1.0</a></td>
+              </tr>
+              <tr>
+                <td><a href="https://github.com/meta/Rapid" target="_blank" rel="noopener">Rapid</a> (one-colour OpenStreetMap logo)</td>
+                <td><a href="https://github.com/meta/Rapid/blob/main/LICENSE.md" target="_blank" rel="noopener">ISC</a></td>
               </tr>
               <tr>
                 <td><a href="https://github.com/mourner/rbush" target="_blank" rel="noopener">RBush</a></td>

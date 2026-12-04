@@ -42,14 +42,20 @@ export const showWays = (ways) => {
     push("ways")
 }
 
+// The vehicles there are stop pins for.
+const STOP_KINDS = ["bus", "trolleybus", "tram"]
+const stopImage = (kind, member) => `stop-${kind}-${member ? "on" : "off"}`
+
 // stops: [{ index, latLng, member, name }]; name is HTML, shown on hover.
-export const showStops = (stops) => {
+// kind: the vehicle on the pins, one of STOP_KINDS (anything else: a bus).
+export const showStops = (stops, kind = "bus") => {
+    if (!STOP_KINDS.includes(kind)) kind = "bus"
     shownStops = stops
     hideTooltip()
     data.stops = collection(
         stops.map((stop, position) => ({
             type: "Feature",
-            properties: { position, member: stop.member },
+            properties: { position, member: stop.member, icon: stopImage(kind, stop.member) },
             geometry: { type: "Point", coordinates: toLngLat(stop.latLng) },
         })),
     )
@@ -78,8 +84,15 @@ export const showRoute = (latLngs) => {
     animateRoute(data.route.features.length > 0)
 }
 
-// For tests: how much is on the map.
-export const shownCounts = () => ({ ways: shownWays.size, stops: shownStops.length, endpoints: data.endpoints.features.length, ready })
+// For tests: how much is on the map, and how many of the pin images loaded.
+export const shownCounts = () => ({
+    ways: shownWays.size,
+    stops: shownStops.length,
+    endpoints: data.endpoints.features.length,
+    ready,
+    pinImages: PINS.filter(([name]) => map.hasImage(name)).length,
+    pinImagesExpected: PINS.length,
+})
 
 // --- clicks ---
 
@@ -234,11 +247,41 @@ const arrowImage = (color, size = 12) => {
     return [context.getImageData(0, 0, canvas.width, canvas.height), { pixelRatio: scale }]
 }
 
-// An image file, drawn size pixels wide.
-const addImageFile = async (name, url, size) => {
-    const image = await map.loadImage(url)
-    map.addImage(name, image.data, { pixelRatio: image.data.width / size })
+// An SVG file as a square image, size pixels wide. It is drawn at three
+// times that, to stay sharp on dense screens.
+const addSvgImage = async (name, url, size) => {
+    const scale = 3
+    // The file is fetched and handed over as a data: URL that says it is SVG,
+    // so that it also works on a server that does not send the SVG content
+    // type. (Not a blob: URL, which the page's content security policy blocks.)
+    const response = await fetch(url)
+    if (!response.ok) throw new Error(`Could not load ${url} (${response.status})`)
+    const dataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(await response.text())}`
+
+    // not image.decode(): Firefox refuses to decode SVG that way
+    const image = new Image()
+    await new Promise((resolve, reject) => {
+        image.onload = resolve
+        image.onerror = () => reject(new Error(`Could not read ${url}`))
+        image.src = dataUrl
+    })
+
+    const canvas = document.createElement("canvas")
+    canvas.width = canvas.height = size * scale
+    const context = canvas.getContext("2d")
+    context.drawImage(image, 0, 0, canvas.width, canvas.height)
+    map.addImage(name, context.getImageData(0, 0, canvas.width, canvas.height), { pixelRatio: scale })
 }
+
+// [image name, file, width in pixels]: a stop that is not part of the route is drawn smaller
+const PINS = [
+    ...STOP_KINDS.flatMap((kind) => [
+        [stopImage(kind, true), `static/img/pins/stop_${kind}_on.svg`, 24],
+        [stopImage(kind, false), `static/img/pins/stop_${kind}_off.svg`, 20],
+    ]),
+    ["start", "static/img/pins/start.svg", 26],
+    ["finish", "static/img/pins/finish.svg", 26],
+]
 
 const hover = ["boolean", ["feature-state", "hover"], false]
 const isMember = ["boolean", ["get", "member"], false]
@@ -246,12 +289,8 @@ const isMember = ["boolean", ["get", "member"], false]
 mapReady.then(async () => {
     map.addImage("arrow-member", ...arrowImage("darkred"))
     map.addImage("arrow-other", ...arrowImage("#000"))
-    await Promise.all([
-        addImageFile("stop-on", "static/img/bus_stop_on.webp", 24),
-        addImageFile("stop-off", "static/img/bus_stop_off.webp", 20),
-        addImageFile("start", "static/img/start.webp", 24),
-        addImageFile("finish", "static/img/finish.webp", 24),
-    ])
+    // a pin that cannot be loaded is missing from the map; the rest still works
+    await Promise.all(PINS.map((pin) => addSvgImage(...pin).catch((error) => console.error(error))))
 
     map.addSource("ways", { type: "geojson", data: data.ways, promoteId: "id" })
     map.addSource("route", { type: "geojson", data: data.route })
@@ -309,10 +348,10 @@ mapReady.then(async () => {
         type: "symbol",
         source: "stops",
         filter: ["!", isMember],
-        layout: { ...icon, "icon-image": "stop-off" },
+        layout: { ...icon, "icon-image": ["get", "icon"] },
         paint: { "icon-opacity": 0.8 },
     })
-    map.addLayer({ id: "stops-on", type: "symbol", source: "stops", filter: isMember, layout: { ...icon, "icon-image": "stop-on" } })
+    map.addLayer({ id: "stops-on", type: "symbol", source: "stops", filter: isMember, layout: { ...icon, "icon-image": ["get", "icon"] } })
     map.addLayer({ id: "endpoints", type: "symbol", source: "endpoints", layout: { ...icon, "icon-image": ["get", "icon"] } })
 
     ready = true

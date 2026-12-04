@@ -177,6 +177,8 @@ await send("Page.navigate", { url: `http://127.0.0.1:${serverPort}/?relation=${r
 await waitFor("relation loaded, editor shown", visible("#view-edit"), 180000)
 await waitFor("route calculated, warnings rendered or finish button shown", `${visible("#view-edit .btn-next")} || document.querySelectorAll("#edit-warnings .warning").length > 0`, 60000)
 
+await waitFor("map layers set up", `(async () => (await import("/static/js/mapView.js")).shownCounts().ready)()`, 30000)
+
 const summary = await evaluate(`(async () => JSON.stringify({
     tags: [...document.querySelectorAll("#edit-tags tr")].map((tr) => tr.innerText.replace(/\\s+/g, " ")),
     dataAge: document.getElementById("edit-data-age").innerText,
@@ -184,11 +186,15 @@ const summary = await evaluate(`(async () => JSON.stringify({
     canFinish: ${visible("#view-edit .btn-next")},
     stopMarkers: (await import("/static/js/mapView.js")).shownCounts().stops,
     mapReady: (await import("/static/js/mapView.js")).shownCounts().ready,
+    pinImages: (await import("/static/js/mapView.js")).shownCounts().pinImages,
+    pinImagesExpected: (await import("/static/js/mapView.js")).shownCounts().pinImagesExpected,
     engineStatus: document.getElementById("engine-status").innerText,
 }))()`)
 console.log(`     ${summary}`)
 const state = JSON.parse(summary)
 if (state.stopMarkers === 0) await fail("no stop markers on the map")
+if (!state.mapReady) await fail("the map layers were not set up")
+if (state.pinImages !== state.pinImagesExpected) await fail(`only ${state.pinImages} of the ${state.pinImagesExpected} pin images loaded`)
 if (usePostpass !== state.dataAge.includes("Postpass"))
     await fail(`expected data from ${usePostpass ? "Postpass" : "Overpass"}, the page says "${state.dataAge}"`)
 

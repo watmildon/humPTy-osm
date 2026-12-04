@@ -1,10 +1,22 @@
 # Test routes
 
-Route relations for trying the editor by hand: five in each of five cities. All 25 loaded in the engine on 2026-12-04. They are live OpenStreetMap data, so the counts drift and a route can be reworked or deleted.
+Route relations for trying the editor by hand: one of each vehicle, then five in each of five cities. All of them loaded in the engine on 2026-12-04. They are live OpenStreetMap data, so the counts drift and a route can be reworked or deleted.
 
 To open one, paste the ID into the load box, or add `?relation=<id>&load=1` to the page address, for example `http://127.0.0.1:8000/?relation=2254126&load=1`.
 
 "Pieces" is the number of member way pieces after loading (ways are cut where they meet other ways), a rough measure of size. "Stops" is the number of member stops as the editor groups them.
+
+## One of each vehicle
+
+The stop pins on the map show the vehicle of the route. These three are small and all in Seattle, so they are quick to load and compare.
+
+| ID | Route | Line | Pieces | Stops |
+|---|---|---|---|---|
+| 6752443 | bus 33 | Discovery Park → Downtown Seattle | 118 | 32 |
+| 6802120 | trolleybus 10 | to Downtown Seattle | 49 | 13 |
+| 4748655 | tram (South Lake Union Streetcar) | Pacific Place → Fairview & Campus Drive | 3 | 6 |
+
+More trolleybuses: 6802021 (route 3, Madrona → Downtown Seattle; 81 pieces, 21 stops). More trams: the two Berlin M4 routes below.
 
 ## New York
 

@@ -125,7 +125,8 @@
 }
 
 .warning-message::before {
-  content: "🛈 ";
+  content: "";
+  margin-right: .3em;
 }
 
 .warning-LOW {
@@ -198,8 +199,32 @@
   margin-bottom: .15em;
 }
 
+/* a stop in the list: a disc with the vehicle, or a tick once checked off */
 .route-summary-item .stop-icon {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
   margin-right: .5em;
+  border-radius: 50%;
+  background: #8a8a8a;
+  color: #fff;
+  font-size: 16px;
+}
+
+.route-summary-item-checked .stop-icon {
+  background: #0a9a1c;
+}
+
+.route-summary-item .stop-icon .ph-checkmark,
+.route-summary-item-checked .stop-icon .ph-stop {
+  display: none;
+}
+
+.route-summary-item-checked .stop-icon .ph-checkmark {
+  display: inline-block;
 }
 
 .route-summary-item .stop-info {
@@ -330,6 +355,13 @@
   left: 450px;
 }
 
+/* a dark one-colour image, shown white on a coloured button */
+.icon-on-dark {
+  filter: brightness(0) invert(1);
+  position: relative;
+  top: -1px;
+}
+
 .icon.bus-stop img {
   width: 100%;
 }
@@ -348,4 +380,80 @@
     font-size: 0.85em;
     white-space: pre-wrap;
     word-break: break-all;
+}
+
+/* ICONS
+   One-colour symbols from Pinhead (static/img/icons), drawn in the colour of
+   the text around them: <span class="ph ph-info"></span>. */
+
+.ph,
+.warning-message::before,
+.notice-warning::before {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  vertical-align: -0.14em;
+  background-color: currentColor;
+  -webkit-mask: center / contain no-repeat;
+  mask: center / contain no-repeat;
+}
+
+.notice-warning::before {
+  content: "";
+  margin-right: .3em;
+}
+
+.ph-info {
+  -webkit-mask-image: url("../img/icons/info_i.svg");
+  mask-image: url("../img/icons/info_i.svg");
+}
+
+.ph-warning {
+  -webkit-mask-image: url("../img/icons/exclamation_point.svg");
+  mask-image: url("../img/icons/exclamation_point.svg");
+}
+
+.ph-x {
+  -webkit-mask-image: url("../img/icons/x_cross.svg");
+  mask-image: url("../img/icons/x_cross.svg");
+}
+
+.ph-checkmark {
+  -webkit-mask-image: url("../img/icons/checkmark.svg");
+  mask-image: url("../img/icons/checkmark.svg");
+}
+
+.ph-floppy {
+  -webkit-mask-image: url("../img/icons/three_inch_floppy_disk.svg");
+  mask-image: url("../img/icons/three_inch_floppy_disk.svg");
+}
+
+.ph-arrow-left {
+  -webkit-mask-image: url("../img/icons/arrow_left.svg");
+  mask-image: url("../img/icons/arrow_left.svg");
+}
+
+.ph-stop-bus {
+  -webkit-mask-image: url("../img/icons/person_boarding_bus_with_destination_display.svg");
+  mask-image: url("../img/icons/person_boarding_bus_with_destination_display.svg");
+}
+
+.ph-stop-trolleybus {
+  -webkit-mask-image: url("../img/icons/person_boarding_bus_with_destination_display_and_pantograph.svg");
+  mask-image: url("../img/icons/person_boarding_bus_with_destination_display_and_pantograph.svg");
+}
+
+.ph-stop-tram {
+  -webkit-mask-image: url("../img/icons/person_boarding_tram_with_destination_display_and_pantograph_on_tram_track.svg");
+  mask-image: url("../img/icons/person_boarding_tram_with_destination_display_and_pantograph_on_tram_track.svg");
+}
+
+.warning-message::before {
+  -webkit-mask-image: url("../img/icons/info_i.svg");
+  mask-image: url("../img/icons/info_i.svg");
+}
+
+.notice-warning::before {
+  -webkit-mask-image: url("../img/icons/exclamation_point.svg");
+  mask-image: url("../img/icons/exclamation_point.svg");
 }

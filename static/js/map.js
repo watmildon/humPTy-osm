@@ -171,7 +171,7 @@ map.addControl(new maplibregl.ScaleControl(), "bottom-left")
 const osmButton = createElementFromHTML(`
     <div class="maplibregl-ctrl maplibregl-ctrl-group">
         <button type="button" title="Open in OpenStreetMap" aria-label="Open in OpenStreetMap">
-            <img src="static/img/brands/openstreetmap.webp" height="22" alt="">
+            <img src="static/img/brands/openstreetmap.svg" height="20" alt="">
         </button>
     </div>`)
 osmButton.firstElementChild.onclick = () => openInOpenStreetMap()

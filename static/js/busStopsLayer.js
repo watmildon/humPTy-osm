@@ -1,5 +1,6 @@
 import { clearBusStopsPopup, showContextMenu } from "./busStopsContext.js"
 import { setMapHandlers, showStops } from "./mapView.js"
+import { relationTags } from "./menu.js"
 import { commit } from "./edits.js"
 import { stopEntry } from "./history.js"
 import { getBusCollectionName } from "./utils.js"
@@ -89,7 +90,8 @@ export function updateBusStopsVisibility() {
             shown.push({ index: i, latLng: stop.latLng, member: stop.member, name: getBusCollectionName(busStopCollection) })
         }
 
-    showStops(shown)
+    // the pins show the vehicle of the route: route=bus, trolleybus or tram
+    showStops(shown, relationTags?.[relationTags.type])
 }
 
 setMapHandlers({

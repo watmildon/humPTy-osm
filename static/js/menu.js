@@ -110,7 +110,7 @@ const loadRelation = (id, { restoreDraft }) => {
         .catch((error) => {
             console.error(error)
             resumeSubmit = false
-            showMessage("danger", "❌ Relation load failed", escapeHtml(describeError(error)))
+            showMessage("danger", "Relation load failed", escapeHtml(describeError(error)))
         })
         .finally(() => {
             relationIdInput.disabled = false
@@ -149,7 +149,7 @@ const saveCurrentDraft = () => {
     if (!saved && !draftSaveFailed)
         showDraftNotice(
             "alert-warning",
-            "⚠️ Your changes could not be saved in this browser (its storage is full or turned off), so they will be lost if this page is closed.",
+            "Your changes could not be saved in this browser (its storage is full or turned off), so they will be lost if this page is closed.",
         )
     draftSaveFailed = !saved
 }
@@ -159,6 +159,7 @@ const showDraftNotice = (alertClass, text, { discardButton = false } = {}) => {
     editDraftNotice.className = `small py-1 px-2 mb-2 alert ${alertClass}`
 
     const message = document.createElement("div")
+    if (alertClass === "alert-warning") message.className = "notice-warning"
     message.innerText = text
     editDraftNotice.appendChild(message)
 
@@ -183,7 +184,7 @@ const showRestoredNotice = (draft, currentVersion) => {
     if (changed)
         showDraftNotice(
             "alert-warning",
-            `⚠️ Restored your unsaved changes from ${when}. The relation has been changed on OpenStreetMap since then (version ${draft.relationVersion} → ${currentVersion}). Uploading replaces its ways and stops with yours, so check them against the current version first.`,
+            `Restored your unsaved changes from ${when}. The relation has been changed on OpenStreetMap since then (version ${draft.relationVersion} → ${currentVersion}). Uploading replaces its ways and stops with yours, so check them against the current version first.`,
             { discardButton: true },
         )
     else showDraftNotice("alert-secondary", `Restored your unsaved changes from ${when}.`, { discardButton: true })
@@ -214,7 +215,7 @@ const renderDraftsList = () => {
         const discard = document.createElement("button")
         discard.className = "btn btn-sm btn-link text-danger text-decoration-none px-2"
         discard.title = "Discard these changes"
-        discard.innerText = "✕"
+        discard.innerHTML = '<span class="ph ph-x" aria-hidden="true"></span>'
         discard.onclick = () => {
             if (!confirm(`Discard your unsaved changes to relation ${draft.relationId}?`)) return
             removeDraft(draft.relationId)
@@ -288,15 +289,16 @@ const processDataAge = (data) => {
 
     if (data.dataSource === "Postpass")
         editDataAge.innerText = stale
-            ? `⚠️ The Postpass index is ${age} old. Roads and stops added since then are missing. Everything shown is current OpenStreetMap data.`
+            ? `The Postpass index is ${age} old. Roads and stops added since then are missing. Everything shown is current OpenStreetMap data.`
             : `Postpass index: ${age} old, objects downloaded live from OpenStreetMap`
     else
         editDataAge.innerText = stale
-            ? `⚠️ The Overpass data is ${age} old. Recent map changes are missing, and uploading may undo or conflict with them.`
+            ? `The Overpass data is ${age} old. Recent map changes are missing, and uploading may undo or conflict with them.`
             : `Overpass data: ${age} old`
     editDataAge.classList.remove("d-none")
     editDataAge.classList.toggle("alert", stale)
     editDataAge.classList.toggle("alert-warning", stale)
+    editDataAge.classList.toggle("notice-warning", stale)
     editDataAge.classList.toggle("text-muted", !stale)
 }
 
@@ -460,7 +462,7 @@ editRefreshBtn.onclick = () => {
         })
         .catch((error) => {
             console.error(error)
-            showMessage("danger", "❌ Refreshing the map data failed", escapeHtml(describeError(error)))
+            showMessage("danger", "Refreshing the map data failed", escapeHtml(describeError(error)))
         })
         .finally(() => {
             editRefreshBtn.innerText = defaultInnerText
@@ -484,6 +486,10 @@ const styleStopName = (name) => {
 export const processRouteStops = (data) => {
     routeSummary.innerHTML = ""
 
+    // the vehicle of the route, as on the map pins
+    const vehicle = relationTags?.[relationTags.type]
+    const stopKind = ["trolleybus", "tram"].includes(vehicle) ? vehicle : "bus"
+
     for (const collection of data.busStops) {
         const isPlatform = collection.platform != null
         const isStop = collection.stop != null
@@ -491,7 +497,7 @@ export const processRouteStops = (data) => {
         routeSummary.appendChild(
             createElementFromHTML(`
         <div class="route-summary-item">
-            <img class="stop-icon" src="static/img/bus_stop.webp" alt="Bus stop icon" height="28">
+            <div class="stop-icon"><span class="ph ph-stop ph-stop-${stopKind}"></span><span class="ph ph-checkmark"></span></div>
             <div class="stop-name">${styleStopName(getBusCollectionName(collection))}</div>
             <div class="stop-info">
                 ${
@@ -516,7 +522,6 @@ export const processRouteStops = (data) => {
     }
 
     const allItems = Array.from(routeSummary.querySelectorAll(".route-summary-item"))
-    const allIcons = allItems.map((item) => item.querySelector(".stop-icon"))
 
     for (const [outerIndex, outerItem] of allItems.entries()) {
         outerItem.onclick = (e) => {
@@ -525,13 +530,7 @@ export const processRouteStops = (data) => {
             if (e.target.tagName === "A") return
 
             for (const [index, item] of allItems.entries()) {
-                if (index <= outerIndex) {
-                    item.classList.add("route-summary-item-checked")
-                    allIcons[index].src = "static/img/bus_stop_check.webp"
-                } else {
-                    item.classList.remove("route-summary-item-checked")
-                    allIcons[index].src = "static/img/bus_stop.webp"
-                }
+                item.classList.toggle("route-summary-item-checked", index <= outerIndex)
             }
         }
     }
@@ -589,14 +588,14 @@ submitUploadBtn.onclick = () => {
     })
         .then((data) => {
             if (!data.ok) {
-                showMessage("danger", `❌ Upload failed - ${data.error_code}`, escapeHtml(data.error_message))
+                showMessage("danger", `Upload failed - ${data.error_code}`, escapeHtml(data.error_message))
                 return
             }
 
             const changesetId = Number(data.changeset_id)
             showMessage(
                 "success",
-                "✅ Upload successful",
+                "Upload successful",
                 `The changeset <a href="https://www.openstreetmap.org/changeset/${changesetId}" target="_blank">${changesetId}</a> has been uploaded.<br><br><i>Something broke? Use <a href="https://revert.monicz.dev/?changesets=${changesetId}" target="_blank">this tool</a> to revert it.</i>`,
             )
             removeDraft(relationId)
@@ -604,7 +603,7 @@ submitUploadBtn.onclick = () => {
         })
         .catch((error) => {
             console.error(error)
-            showMessage("danger", "❌ Upload failed", escapeHtml(describeError(error)))
+            showMessage("danger", "Upload failed", escapeHtml(describeError(error)))
         })
         .finally(() => {
             submitUploadBtn.disabled = false
@@ -628,7 +627,7 @@ submitDownloadBtn.onclick = () => {
         })
         .catch((error) => {
             console.error(error)
-            showMessage("danger", "❌ Download failed", escapeHtml(describeError(error)))
+            showMessage("danger", "Download failed", escapeHtml(describeError(error)))
         })
         .finally(() => {
             submitDownloadBtn.disabled = false

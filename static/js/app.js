@@ -13,7 +13,7 @@ applySettings().catch((error) => console.error(error))
 
 const { loginAndReturn, updateUploadButton } = await import("./menu.js")
 
-if (loginError) showMessage("danger", "❌ Login failed", escapeHtml(loginError))
+if (loginError) showMessage("danger", "Login failed", escapeHtml(loginError))
 
 // links to the source code of this deployment
 for (const item of document.querySelectorAll("[data-repository-link]")) {
