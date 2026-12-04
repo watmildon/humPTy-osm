@@ -70,7 +70,7 @@ export const getCustomPostpassUrl = () => {
 
 export const getPostpassUrl = () => getCustomPostpassUrl() || config.defaultPostpassUrl
 
-// Sends the current settings to the Python core.
+// Sends the current settings to the engine.
 export const applySettings = () =>
     call("configure", {
         overpassUrls: getOverpassUrls(),

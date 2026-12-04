@@ -1,5 +1,5 @@
-// Calls into the Python core running in the worker. This replaces the HTTP and
-// WebSocket endpoints of the original server.
+// Calls into the engine (static/js/engine), which runs in a worker. This
+// replaces the HTTP and WebSocket endpoints of the original server.
 
 export class ApiError extends Error {
     constructor(status, detail) {
@@ -27,12 +27,7 @@ worker.onmessage = (e) => {
     const { resolve, reject } = pending.get(message.id)
     pending.delete(message.id)
 
-    if (message.failure !== undefined) {
-        reject(new ApiError(500, message.failure))
-        return
-    }
-
-    const envelope = JSON.parse(message.json)
+    const envelope = message.envelope
     if (envelope.ok) resolve(envelope.result)
     else reject(new ApiError(envelope.error.status, envelope.error.detail))
 }
@@ -43,7 +38,7 @@ worker.onerror = (e) => {
     for (const listener of statusListeners) listener(status)
 }
 
-// Stages: starting, runtime, code, ready, failed
+// Stages: starting, ready, failed
 export const onEngineStatus = (listener) => {
     statusListeners.push(listener)
     listener(status)
@@ -53,7 +48,7 @@ export const call = (method, model) =>
     new Promise((resolve, reject) => {
         const id = nextId++
         pending.set(id, { resolve, reject })
-        worker.postMessage({ id, method, payload: JSON.stringify(model) })
+        worker.postMessage({ id, method, model })
     })
 
 export const describeError = (error) => {

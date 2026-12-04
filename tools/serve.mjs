@@ -9,7 +9,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..")
 const port = Number(process.argv[2] ?? 8000)
 
 // Only what the site needs is served; tests, tooling and dotfiles are not.
-const served = ["index.html", "config.js", "LICENSE", "static", "py"]
+const served = ["index.html", "config.js", "LICENSE", "static"]
 
 const types = {
     ".html": "text/html; charset=utf-8",
@@ -17,7 +17,6 @@ const types = {
     ".mjs": "text/javascript; charset=utf-8",
     ".css": "text/css; charset=utf-8",
     ".json": "application/json; charset=utf-8",
-    ".py": "text/x-python; charset=utf-8",
     ".png": "image/png",
     ".webp": "image/webp",
     ".map": "application/json",

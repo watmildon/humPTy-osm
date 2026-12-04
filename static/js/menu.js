@@ -220,12 +220,10 @@ const renderDraftsList = () => {
 
 renderDraftsList()
 
-// The Python runtime is downloaded on the first visit; show what is happening.
+// The engine starts in a moment; this mostly shows when it could not.
 onEngineStatus((status) => {
     const text = {
         starting: "Starting…",
-        runtime: "Downloading the Python runtime (first visit only)…",
-        code: "Loading Relatify…",
         ready: "",
         failed: `Could not start: ${status.detail}`,
     }[status.stage]

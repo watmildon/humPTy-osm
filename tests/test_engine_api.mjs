@@ -1,0 +1,228 @@
+// The engine's methods with a fake network: Overpass failover and error
+// messages, and the changeset upload sequence.
+import assert from "node:assert/strict"
+import { beforeEach, test } from "node:test"
+import { CHANGESET_ID_PLACEHOLDER } from "../static/js/engine/config.js"
+import { createEngine, getRouteType, makeComment } from "../static/js/engine/engine.js"
+
+const OSM = "https://api.openstreetmap.org/api"
+
+const RELATION_JSON = JSON.stringify({
+    elements: [
+        {
+            type: "relation",
+            id: 1,
+            version: 3,
+            members: [{ type: "way", ref: 10, role: "" }],
+            tags: { type: "route", route: "bus", "public_transport:version": "2", name: "Bus 1", ref: "1" },
+        },
+    ],
+})
+const RELATION_XML =
+    '<osm version="0.6"><relation id="1" version="3" changeset="5" timestamp="2026-01-01T00:00:00Z" user="u" uid="7">' +
+    '<member type="way" ref="10" role=""/><tag k="type" v="route"/></relation></osm>'
+const ROUTE = {
+    ways: [],
+    latLngs: [],
+    busStops: [],
+    tags: { name: "Bus 1", ref: "1" },
+    extraWaysToUpdate: [],
+    members: [
+        { id: "10", type: "way", role: "" },
+        { id: "11", type: "way", role: "" },
+    ],
+    warnings: [],
+}
+
+let requests
+let overpassStatus
+let relationStatus
+let engine
+
+const transport = async (method, url, body, headers) => {
+    requests.push({ method, url, body, headers })
+
+    if (url.startsWith(OSM)) {
+        const path = url.slice(OSM.length)
+        if (path.startsWith("/0.6/relations.json")) return relationStatus === 200 ? { status: 200, text: RELATION_JSON } : { status: relationStatus, text: "" }
+        if (path.startsWith("/0.6/relations")) return { status: 200, text: RELATION_XML }
+        if (path === "/0.6/user/details.json") {
+            if (headers.Authorization !== "Bearer good-token") return { status: 401, text: "Unauthorized" }
+            return { status: 200, text: JSON.stringify({ user: { display_name: "u", changesets: { count: 41 } } }) }
+        }
+        if (path === "/0.6/changeset/create") return { status: 200, text: "123" }
+        if (path === "/0.6/changeset/123/upload") return { status: 200, text: "<diffResult/>" }
+        if (path === "/0.6/changeset/123/close") return { status: 200, text: "" }
+        return { status: 404, text: "Not found" }
+    }
+
+    const status = overpassStatus[url] ?? 200
+    if (status === "unreachable") throw new TypeError(`cannot connect to ${url}`)
+    if (status === "remark") return { status: 200, text: JSON.stringify({ elements: [], remark: "runtime error: Query timed out" }) }
+    if (status === "not json") return { status: 200, text: "<html>busy</html>" }
+    if (status !== 200) return { status, text: "error page" }
+    return { status: 200, text: JSON.stringify({ osm3s: { timestamp_osm_base: "2026-01-01T00:00:00Z" }, elements: [] }) }
+}
+
+const overpassRequests = () => requests.filter((r) => r.body?.startsWith("data=")).map((r) => r.url)
+
+beforeEach(async () => {
+    requests = []
+    overpassStatus = {}
+    relationStatus = 200
+    engine = createEngine({ transport })
+    await engine.call("configure", { overpassUrls: ["https://a.example/api", "https://b.example/api"], website: "W" })
+})
+
+test("configure reports the settings in use", async () => {
+    const result = await engine.call("configure", { overpassUrls: [" https://a.example/api ", ""] })
+    assert.equal(result.overpassEndpoints, 1)
+    assert.equal(result.dataSource, "Overpass")
+    assert.match(result.createdBy, /^osm-relatify-js \d/)
+    // none configured: the default endpoint
+    assert.equal((await engine.call("configure", {})).overpassEndpoints, 1)
+})
+
+test("Overpass uses the first endpoint when it is healthy", async () => {
+    const result = await engine.dispatch("query", { relationId: 1 })
+    // an empty relation is the fake server's (valid) answer
+    assert.deepEqual(result, { ok: false, error: { status: 400, detail: "Relation is empty, which is not supported" } })
+    assert.deepEqual(overpassRequests(), ["https://a.example/api"])
+})
+
+test("Overpass falls back to the next endpoint", async () => {
+    for (const failure of [429, 502, 504, "unreachable", "remark", "not json"]) {
+        requests = []
+        engine.clearCaches()
+        overpassStatus = { "https://a.example/api": failure }
+        const result = await engine.dispatch("query", { relationId: 1 })
+        assert.equal(result.error.status, 400, String(failure))
+        assert.deepEqual(overpassRequests(), ["https://a.example/api", "https://b.example/api"], String(failure))
+    }
+})
+
+test("Overpass errors are explained without URLs", async () => {
+    const cases = [
+        [429, "rate limiting", 429],
+        [504, "overloaded or unavailable", 504],
+        ["unreachable", "Could not reach Overpass", 0],
+        [400, "rejected the request (400)", 400],
+    ]
+    for (const [failure, expected, status] of cases) {
+        engine.clearCaches()
+        overpassStatus = { "https://a.example/api": failure, "https://b.example/api": failure }
+        const { error } = await engine.dispatch("query", { relationId: 1 })
+        assert.ok(error.detail.includes(expected), error.detail)
+        assert.ok(!error.detail.includes("example"), error.detail)
+        assert.equal(error.status, status)
+    }
+})
+
+test("the Overpass query is sent as a form field", async () => {
+    await engine.dispatch("query", { relationId: 1 })
+    const request = requests.find((r) => r.body?.startsWith("data="))
+    assert.equal(new URLSearchParams(request.body).get("data"), "[out:json][timeout:60];rel(1);way(r);out ids bb qt;")
+    assert.ok(request.headers["Content-Type"].startsWith("application/x-www-form-urlencoded"))
+})
+
+test("an invalid Overpass URL is rejected", async () => {
+    const result = await engine.dispatch("configure", { overpassUrls: ["ftp://a.example/api"] })
+    assert.equal(result.error.status, 400)
+})
+
+test("relations that cannot be edited are refused", async () => {
+    relationStatus = 404
+    assert.deepEqual((await engine.dispatch("query", { relationId: 1 })).error, { status: 404, detail: "Relation not found" })
+    engine.clearCaches()
+    relationStatus = 410
+    assert.equal((await engine.dispatch("query", { relationId: 1 })).error.status, 410)
+
+    assert.equal(getRouteType({ type: "route", route: "bus", "public_transport:version": "2" }), "bus")
+    assert.equal(getRouteType({ type: "route", route: "trolleybus", "public_transport:version": "2" }), "bus")
+    assert.equal(getRouteType({ type: "disused:route", "disused:route": "tram", "public_transport:version": "2" }), "tram")
+    assert.equal(getRouteType({ type: "route", route: "bus" }), null)
+    assert.equal(getRouteType({ type: "route", route: "ferry", "public_transport:version": "2" }), null)
+    assert.equal(getRouteType({ type: "multipolygon", "public_transport:version": "2" }), null)
+})
+
+test("unknown methods and broken requests are reported, not thrown", async () => {
+    assert.equal((await engine.dispatch("nope", {})).error.status, 500)
+    const result = await engine.dispatch("calc_route", { relationId: 1, startWay: "1", stopWay: "1", ways: {}, busStops: [], tags: {} })
+    assert.deepEqual(result.error, { status: 400, detail: "Start way not in ways" })
+})
+
+test("download of the change", async () => {
+    const osc = await engine.call("download_osm_change", { relationId: 1, route: ROUTE, tags: ROUTE.tags })
+    assert.ok(osc.includes('<relation id="1" version="3">'), osc)
+    assert.equal(osc.match(/<member /g).length, 2)
+    assert.ok(osc.indexOf("<member ") < osc.indexOf("<tag "))
+    assert.ok(!osc.includes("changeset="))
+    assert.ok(!osc.includes("timestamp="))
+    assert.ok(!osc.includes("user="))
+
+    // a second download gives the same document (nothing cached was changed)
+    assert.equal(await engine.call("download_osm_change", { relationId: 1, route: ROUTE, tags: ROUTE.tags }), osc)
+})
+
+test("upload requires a login", async () => {
+    const result = await engine.dispatch("upload_osm", { relationId: 1, route: ROUTE, tags: ROUTE.tags })
+    assert.equal(result.error.status, 401)
+    assert.ok(!requests.some((r) => r.method === "PUT"))
+})
+
+test("upload with a rejected token", async () => {
+    const result = await engine.dispatch("upload_osm", { relationId: 1, route: ROUTE, tags: ROUTE.tags, accessToken: "bad" })
+    assert.equal(result.error.status, 401)
+    assert.ok(!requests.some((r) => r.method === "PUT"))
+})
+
+test("upload sequence", async () => {
+    const result = await engine.call("upload_osm", { relationId: 1, route: ROUTE, tags: ROUTE.tags, accessToken: "good-token" })
+    assert.deepEqual(result, { ok: true, error_code: null, error_message: null, changeset_id: 123 })
+
+    const writes = requests.filter((r) => r.method !== "GET")
+    assert.deepEqual(
+        writes.map((r) => [r.method, r.url.slice(OSM.length)]),
+        [
+            ["PUT", "/0.6/changeset/create"],
+            ["POST", "/0.6/changeset/123/upload"],
+            ["PUT", "/0.6/changeset/123/close"],
+        ],
+    )
+    for (const write of writes) assert.equal(write.headers.Authorization, "Bearer good-token")
+    // reading the relation and the ways does not need the token
+    assert.ok(requests.filter((r) => r.url.includes("/0.6/relations")).every((r) => !r.headers.Authorization))
+
+    const changeset = writes[0].body
+    assert.ok(changeset.includes('k="comment" v="Updated route: Bus 1, #1"'), changeset)
+    assert.ok(changeset.includes('k="created_by" v="osm-relatify-js '))
+    assert.ok(changeset.includes('k="changesets_count" v="42"'))
+    assert.ok(changeset.includes('k="host" v="W"'))
+
+    const upload = writes[1].body
+    assert.ok(upload.includes('<relation id="1" version="3" changeset="123">'), upload)
+    assert.ok(!upload.includes(CHANGESET_ID_PLACEHOLDER))
+    assert.ok(!upload.includes("\n\t"))
+})
+
+test("a failed upload still closes the changeset", async () => {
+    const failing = createEngine({
+        transport: async (method, url, body, headers) => {
+            if (url.endsWith("/0.6/changeset/123/upload")) {
+                requests.push({ method, url, body, headers })
+                return { status: 409, text: "Version mismatch" }
+            }
+            return transport(method, url, body, headers)
+        },
+    })
+    const result = await failing.call("upload_osm", { relationId: 1, route: ROUTE, tags: ROUTE.tags, accessToken: "good-token" })
+    assert.deepEqual(result, { ok: false, error_code: 409, error_message: "Version mismatch", changeset_id: 123 })
+    assert.ok(requests.some((r) => r.url.endsWith("/0.6/changeset/123/close")))
+})
+
+test("changeset comments", () => {
+    assert.equal(makeComment(5, { name: "Bus 1", ref: "1" }), "Updated route: Bus 1, #5")
+    assert.equal(makeComment(5, { name: "Downtown", ref: "33" }), "Updated route: 33 Downtown, #5")
+    assert.equal(makeComment(5, { ref: "33" }), "Updated route: 33, #5")
+    assert.equal(makeComment(5, {}), "Updated route #5")
+})

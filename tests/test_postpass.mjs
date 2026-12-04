@@ -1,0 +1,262 @@
+// The Postpass download mode with a fake network: Postpass is only asked for
+// ids, the objects come from the OpenStreetMap API and are filtered again on
+// their current tags.
+import assert from "node:assert/strict"
+import { beforeEach, test } from "node:test"
+import { createEngine } from "../static/js/engine/engine.js"
+import { isRoutable } from "../static/js/engine/overpass.js"
+import { buildRoadsSql, buildStopAreasSql, buildStopsSql } from "../static/js/engine/postpass.js"
+
+const OSM = "https://api.openstreetmap.org/api"
+const POSTPASS = "https://pp.example/api/interpreter"
+const TIMESTAMP = "2026-01-01T00:00:00Z"
+
+const ROUTE_TAGS = { type: "route", route: "bus", "public_transport:version": "2", name: "Bus 1", ref: "1" }
+const RELATIONS = {
+    1: { type: "relation", id: 1, members: [{ type: "way", ref: 10, role: "" }], tags: ROUTE_TAGS },
+    // stop area: gives its name to an untagged platform node
+    50: {
+        type: "relation",
+        id: 50,
+        members: [
+            { type: "node", ref: 203, role: "platform" },
+            { type: "node", ref: 201, role: "stop" },
+        ],
+        tags: { type: "public_transport", public_transport: "stop_area", name: "Area Stop" },
+    },
+    // no longer a stop area
+    51: { type: "relation", id: 51, members: [{ type: "node", ref: 204, role: "platform" }], tags: { type: "site", name: "Former Stop Area" } },
+}
+const WAYS = {
+    10: { type: "way", id: 10, nodes: [100, 101, 102], tags: { highway: "residential" } },
+    11: { type: "way", id: 11, nodes: [102, 103], tags: { highway: "tertiary" } },
+    // was a road when Postpass saw it, is a footpath now
+    12: { type: "way", id: 12, nodes: [103, 104], tags: { highway: "footway" } },
+    // deleted since
+    13: { type: "way", id: 13, visible: false },
+    // platform mapped as a way
+    20: { type: "way", id: 20, nodes: [300, 301], tags: { highway: "platform", public_transport: "platform", ref: "P20" } },
+}
+const NODES = {
+    100: { lat: 47.6001, lon: -122.3301 },
+    101: { lat: 47.6002, lon: -122.3302 },
+    102: { lat: 47.6003, lon: -122.3303, tags: { highway: "turning_circle" } },
+    103: { lat: 47.6004, lon: -122.3304 },
+    104: { lat: 47.6005, lon: -122.3305 },
+    200: { lat: 47.6002, lon: -122.3303, tags: { highway: "bus_stop", public_transport: "platform", name: "First Stop" } },
+    201: { lat: 47.6003, lon: -122.3304, tags: { public_transport: "stop_position", name: "Second Stop" } },
+    // lost its name since Postpass saw it: no longer shown
+    202: { lat: 47.6004, lon: -122.3305, tags: { highway: "bus_stop", public_transport: "platform" } },
+    203: { lat: 47.6003, lon: -122.3302 },
+    204: { lat: 47.6001, lon: -122.3302 },
+    300: { lat: 47.6001, lon: -122.33 },
+    301: { lat: 47.6003, lon: -122.3304 },
+}
+const PARENTS_XML =
+    '<osm version="0.6">' +
+    '<relation id="1" visible="true" version="3" changeset="5" timestamp="2026-01-01T00:00:00Z" user="u" uid="7">' +
+    '<member type="way" ref="9" role=""/><member type="way" ref="10" role=""/><member type="node" ref="200" role=""/>' +
+    '<tag k="type" v="route"/></relation>' +
+    '<relation id="2" visible="true" version="1" changeset="5" timestamp="2026-01-01T00:00:00Z" user="u" uid="7">' +
+    '<member type="way" ref="10" role=""/></relation>' +
+    "</osm>"
+const NEIGHBOUR_XML = '<osm version="0.6"><way id="9" visible="true" version="1"><nd ref="99"/><nd ref="100"/></way></osm>'
+
+let requests
+let postpassResponse
+let unknownWayIds
+let engine
+
+const transport = async (method, url, body, headers) => {
+    requests.push({ method, url, body, headers })
+
+    if (url === POSTPASS) {
+        if (postpassResponse === "unreachable") throw new TypeError(`cannot connect to ${url}`)
+        if (postpassResponse !== null) return postpassResponse
+        const sql = new URLSearchParams(body).get("data")
+        let rows
+        if (sql.includes("planet_osm_rels")) rows = [{ osm_id: 50 }, { osm_id: 51 }]
+        else if (sql.includes("postpass_line")) rows = [10, 11, 12, 13].map((i) => ({ osm_id: i }))
+        else rows = [...[200, 201, 202].map((i) => ({ osm_type: "N", osm_id: i })), { osm_type: "W", osm_id: 20 }]
+        return { status: 200, text: JSON.stringify({ postpass_properties: { timestamp: TIMESTAMP }, result: rows }) }
+    }
+
+    if (!url.startsWith(OSM)) throw new Error("unexpected request to a server other than Postpass and OpenStreetMap")
+
+    const parsed = new URL(url)
+    const path = parsed.pathname.replace(/^\/api/, "")
+
+    if (path === "/0.6/relation/1/full.json") {
+        const nodes = WAYS[10].nodes.map((i) => ({ type: "node", id: i, ...NODES[i] }))
+        return { status: 200, text: JSON.stringify({ elements: [...nodes, WAYS[10], RELATIONS[1]] }) }
+    }
+    if (path === "/0.6/way/10/relations") return { status: 200, text: PARENTS_XML }
+    if (path === "/0.6/ways") return { status: 200, text: NEIGHBOUR_XML }
+    for (const [kind, known] of [
+        ["relations", RELATIONS],
+        ["ways", WAYS],
+        ["nodes", NODES],
+    ]) {
+        if (path !== `/0.6/${kind}.json`) continue
+        const ids = parsed.searchParams.get(kind).split(",").map(Number)
+        if (ids.some((i) => !(i in known) || (kind === "ways" && unknownWayIds.has(i)))) return { status: 404, text: "" }
+        return { status: 200, text: JSON.stringify({ elements: ids.map((i) => ({ type: kind.slice(0, -1), id: i, ...known[i] })) }) }
+    }
+    return { status: 404, text: "Not found" }
+}
+
+const postpassRequests = () => requests.filter((r) => r.url === POSTPASS)
+
+const stopsOf = (result) => result.busStops.flatMap((c) => [c.platform, c.stop]).filter(Boolean)
+
+beforeEach(async () => {
+    requests = []
+    postpassResponse = null
+    unknownWayIds = new Set()
+    engine = createEngine({ transport })
+    await engine.call("configure", {
+        overpassUrls: ["https://overpass.example/api/interpreter"],
+        usePostpass: true,
+        postpassUrl: POSTPASS,
+        website: "W",
+    })
+})
+
+test("a query downloads the current objects", async () => {
+    const result = await engine.call("query", { relationId: 1 })
+
+    assert.equal(result.dataSource, "Postpass")
+    assert.equal(result.overpassTimestamp, TIMESTAMP)
+
+    // 12 is no longer a road and 13 was deleted
+    assert.deepEqual(Object.keys(result.ways).sort(), ["10", "11"])
+    assert.equal(result.ways["10"].member, true)
+    assert.equal(result.ways["11"].member, false)
+    assert.deepEqual(result.ways["10"].latLngs[0], [47.6001, -122.3301])
+    assert.deepEqual(result.ways["10"].connectedTo, ["11"])
+    assert.equal(result.ways["10"].turn_in_place_end, true)
+
+    // 202 lost its name; 203 gets its name and kind from the stop area; 204's relation is not a stop area now
+    const stops = new Map(stopsOf(result).map((stop) => [`${stop.type}/${stop.id}`, stop]))
+    assert.deepEqual([...stops.keys()].sort(), ["node/200", "node/201", "node/203", "way/20"])
+    assert.equal(stops.get("node/203").name, "Area Stop")
+    assert.equal(stops.get("node/203").public_transport, "platform")
+    // a way is placed at the center of its bounding box
+    assert.deepEqual(stops.get("way/20").latLng, [47.6002, -122.3302])
+})
+
+test("Postpass is only asked for ids", async () => {
+    await engine.call("query", { relationId: 1 })
+    const sent = postpassRequests()
+    assert.equal(sent.length, 3)
+    for (const { body, headers } of sent) {
+        const form = new URLSearchParams(body)
+        assert.equal(form.get("options[geojson]"), "false")
+        assert.match(form.get("data"), /^(WITH c AS \()?SELECT (osm_type, )?osm_id FROM /)
+        assert.ok(!form.get("data").split(" FROM ")[0].includes("geom,"))
+        // anything but a plain form post would need a preflight request, which the server does not answer
+        assert.deepEqual(Object.keys(headers), ["Content-Type"])
+        assert.ok(headers["Content-Type"].startsWith("application/x-www-form-urlencoded"))
+    }
+})
+
+test("an unknown id does not fail the download", async () => {
+    unknownWayIds = new Set([13])
+    const result = await engine.call("query", { relationId: 1 })
+    assert.deepEqual(Object.keys(result.ways).sort(), ["10", "11"])
+})
+
+test("downloaded cells are reused when more are added", async () => {
+    const first = await engine.call("query", { relationId: 1 })
+    const before = postpassRequests().length
+    const cell = first.downloadHistory.history[0][0]
+    const merged = await engine.call("query", {
+        relationId: 1,
+        downloadHistory: first.downloadHistory,
+        downloadTargets: [{ x: cell.x + 5, y: cell.y }],
+    })
+    assert.equal(merged.fetchMerge, true)
+    assert.equal(merged.downloadHistory.history.length, 2)
+    // three queries for the new cell, none for the cells downloaded before
+    assert.equal(postpassRequests().length, before + 3)
+})
+
+test("switching back to Overpass", async () => {
+    await engine.call("configure", { overpassUrls: ["https://overpass.example/api/interpreter"], usePostpass: false })
+    const result = await engine.dispatch("query", { relationId: 1 })
+    // the fake network refuses anything that is not Postpass or OpenStreetMap
+    assert.equal(result.error.status, 0)
+    assert.ok(result.error.detail.includes("Could not reach Overpass"))
+    assert.deepEqual(postpassRequests(), [])
+})
+
+test("errors are explained without URLs", async () => {
+    const cases = [
+        [{ status: 400, text: "pq: boom\npq: boom" }, 400, "rejected the query (400). pq: boom. Try again"],
+        [{ status: 503, text: "<html>busy</html>" }, 503, "overloaded or unavailable (503)"],
+        [{ status: 200, text: "<html>not json</html>" }, 502, "overloaded or unavailable (502)"],
+        [{ status: 200, text: '{"error":"no result"}' }, 502, "overloaded or unavailable (502)"],
+        ["unreachable", 0, "Could not reach Postpass"],
+    ]
+    for (const [response, status, expected] of cases) {
+        engine.clearCaches()
+        postpassResponse = response
+        const { error } = await engine.dispatch("query", { relationId: 1 })
+        assert.equal(error.status, status)
+        assert.ok(error.detail.includes(expected), error.detail)
+        assert.ok(error.detail.includes('set "Download from" to Overpass in Settings'), error.detail)
+        assert.ok(!error.detail.includes("example"), error.detail)
+    }
+})
+
+test("an invalid Postpass URL is rejected", async () => {
+    const result = await engine.dispatch("configure", { usePostpass: true, postpassUrl: "ftp://pp.example/api" })
+    assert.equal(result.error.status, 400)
+})
+
+test("parents come from OpenStreetMap", async () => {
+    requests = []
+    const parents = await engine.source().queryParents([10])
+
+    // relation 2 has a single member, so splitting the way cannot break it
+    assert.deepEqual(
+        parents.relations.get(10).map((r) => r["@id"]),
+        [1],
+    )
+    const relation = parents.relations.get(10)[0]
+    assert.equal(relation["@version"], 3)
+    assert.ok(!("@visible" in relation))
+    assert.deepEqual(relation.member[1], { "@type": "way", "@ref": 10, "@role": "" })
+    // only the way next to it in the relation is needed
+    assert.deepEqual([...parents.ways.keys()], [9])
+    assert.deepEqual(parents.ways.get(9).nd, [{ "@ref": 99 }, { "@ref": 100 }])
+
+    assert.deepEqual(
+        requests.map((r) => r.url.slice(OSM.length)),
+        ["/0.6/way/10/relations", "/0.6/ways?ways=9"],
+    )
+})
+
+const BBS = [{ minlat: 47.6, minlon: -122.34, maxlat: 47.61, maxlon: -122.33 }]
+
+test("the road filter is not narrower than isRoutable()", () => {
+    // every tag the SQL filter looks at is one isRoutable() also decides on
+    const sql = buildRoadsSql(BBS, "bus")
+    for (const highway of ["residential", "busway", "motorway_link", "pedestrian"]) assert.ok(sql.includes(`'${highway}'`))
+    // values the SQL leaves out must be ones isRoutable() rejects too
+    for (const tags of [{ highway: "footway" }, { highway: "pedestrian" }, { highway: "service", service: "driveway" }])
+        assert.equal(isRoutable(tags, "bus"), false, JSON.stringify(tags))
+    // and the exceptions it makes are the ones isRoutable() makes
+    assert.equal(isRoutable({ highway: "pedestrian", bus: "yes" }, "bus"), true)
+    assert.equal(isRoutable({ highway: "service", service: "driveway", psv: "yes" }, "bus"), true)
+    assert.ok(sql.includes("tags ?| ARRAY['bus','bus:conditional','psv']"))
+})
+
+test("the area is part of every query", () => {
+    const envelope = "ST_MakeEnvelope(-122.3400000,47.6000000,-122.3300000,47.6100000,4326)"
+    for (const sql of [buildRoadsSql(BBS, "bus"), buildRoadsSql(BBS, "tram"), buildStopsSql(BBS), buildStopAreasSql(BBS)]) assert.ok(sql.includes(envelope), sql)
+})
+
+test("an unsupported route type", () => {
+    assert.throws(() => buildRoadsSql(BBS, "ferry"))
+})
