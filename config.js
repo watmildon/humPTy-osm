@@ -18,5 +18,5 @@ export const config = {
 
     // Link to the source code of this deployment (the licence, AGPL-3.0, asks
     // for one) and where to send bug reports. Leave empty to hide the links.
-    repositoryUrl: "https://github.com/watmildon/osm-relatify-js",
+    repositoryUrl: "https://github.com/watmildon/humPTy-osm",
 }
