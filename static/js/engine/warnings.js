@@ -48,11 +48,20 @@ export const checkForIssues = (route, ways, endWayId, collections, relationMembe
             ),
         )
 
-    if (route.busStops.length !== collections.length) {
-        const reached = new Set(route.busStops.map((c) => bestOf(c).id))
-        const notReached = [...new Set(collections.map((c) => bestOf(c).id))].filter((id) => !reached.has(id))
-        warnings.push(warning(SEVERITY_HIGH, WARNING_STOPS_NOT_REACHED, "Some stops are not reached", notReached))
+    // The stops that were given and are not in the route. Counted, not just
+    // looked up: a platform can be in two collections (with the stop position
+    // on each of two tracks), and one of them being reached does not make the
+    // other reached. The route's collections are not always the very objects
+    // given (a stop position that is not on the path is left out of its
+    // pair), so they are compared by the element a collection is known by.
+    const countById = (list) => {
+        const counts = new Map()
+        for (const c of list) counts.set(bestOf(c).id, (counts.get(bestOf(c).id) ?? 0) + 1)
+        return counts
     }
+    const reached = countById(route.busStops)
+    const notReached = [...countById(collections)].filter(([id, count]) => (reached.get(id) ?? 0) < count).map(([id]) => id)
+    if (notReached.length > 0) warnings.push(warning(SEVERITY_HIGH, WARNING_STOPS_NOT_REACHED, "Some stops are not reached", notReached))
 
     if (route.busStops.length < 2) warnings.push(warning(SEVERITY_HIGH, WARNING_TOO_FEW_STOPS, "The route has less than 2 stops"))
 

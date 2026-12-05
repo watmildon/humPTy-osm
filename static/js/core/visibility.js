@@ -1,5 +1,5 @@
 // Which of the loaded ways and stops are shown on the map. No DOM.
-import { stopElement } from "./stops.js"
+import { stopElement, stopKeys } from "./stops.js"
 import { getBusCollectionName } from "./text.js"
 
 // A stop that is not on the route is shown when it is this close to a way
@@ -51,18 +51,43 @@ export const memberSegmentBoxes = (ways, maxDistanceMeters = STOP_NEAR_WAY_METER
     return boxes
 }
 
+// Where the pin of each collection goes: on its platform, or on its stop
+// position when it has no platform. A platform that is in several collections
+// (one for the stop position on each of two tracks, say) would put their pins
+// on top of each other, and only one of them could ever be clicked. Such a
+// collection is shown on its stop position instead; and where that is shared
+// too, halfway between the two, which is a place of its own.
+// -> a function (collection) -> latLng
+export const pinPlacer = (stops) => {
+    const uses = new Map()
+    for (const collection of stops) for (const key of stopKeys(collection)) uses.set(key, (uses.get(key) ?? 0) + 1)
+
+    return (collection) => {
+        const { platform, stop } = collection
+        if (!platform || !stop) return stopElement(collection).latLng
+
+        const [platformKey, stopKey] = stopKeys(collection)
+        if (uses.get(platformKey) === 1) return platform.latLng
+        if (uses.get(stopKey) === 1) return stop.latLng
+        return [(platform.latLng[0] + stop.latLng[0]) / 2, (platform.latLng[1] + stop.latLng[1]) / 2]
+    }
+}
+
 // The stops to show: those on the route, and the others near it.
 // isNearRoute(latLng) answers for one position (see memberSegmentBoxes).
 // -> [{ index in stops, latLng, member, name (HTML) }]
 export const visibleStops = (stops, isNearRoute) => {
     const shown = []
+    const placeOf = pinPlacer(stops)
 
     for (const [index, collection] of stops.entries()) {
         const stop = stopElement(collection)
         if (!stop) continue
-        if (!stop.member && !isNearRoute(stop.latLng)) continue
 
-        shown.push({ index, latLng: stop.latLng, member: stop.member, name: getBusCollectionName(collection) })
+        const latLng = placeOf(collection)
+        if (!stop.member && !isNearRoute(latLng)) continue
+
+        shown.push({ index, latLng, member: stop.member, name: getBusCollectionName(collection) })
     }
 
     return shown

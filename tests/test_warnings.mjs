@@ -1,0 +1,55 @@
+// The checks on a calculated route (static/js/engine/warnings.js), where they
+// need more than the routes of test_route.mjs can show.
+import assert from "node:assert/strict"
+import { test } from "node:test"
+
+import { checkForIssues } from "../static/js/engine/warnings.js"
+
+const way = { id: "1", latLngs: [[47.6, -122.4], [47.6, -122.39]] }
+const element = (type, id, latLng) => ({ type, id, name: "Hub", member: true, latLng })
+
+// what checkForIssues is given for a route along the one way, serving the given stops
+const check = (sent, reached) => {
+    const route = { ways: [{ way }], busStops: reached, latLngs: way.latLngs, members: [{ id: "1", type: "way", role: "" }], tags: { type: "route", route: "tram" } }
+    return checkForIssues(route, new Map([[way.id, way]]), way.id, sent, [])
+}
+const notReached = (warnings) => warnings.find((w) => w.code === "stops_not_reached")
+
+test("a stop that the route does not pass is named in the warning", () => {
+    const here = { platform: element("node", "10", [47.6001, -122.398]), stop: null }
+    const there = { platform: element("node", "11", [47.6001, -122.396]), stop: null }
+    const elsewhere = { platform: element("node", "12", [47.6001, -122.394]), stop: null }
+
+    assert.equal(notReached(check([here, there, elsewhere], [here, there, elsewhere])), undefined)
+    assert.deepEqual(notReached(check([here, there, elsewhere], [here, elsewhere])).extra, ["11"])
+})
+
+test("of two stops with the same platform, the one not reached is named though the other was reached", () => {
+    // a platform between two tracks, with a stop position on each
+    const island = element("way", "20", [47.6001, -122.397])
+    const east = { platform: island, stop: element("node", "21", [47.6002, -122.397]) }
+    const west = { platform: island, stop: element("node", "22", [47.6, -122.397]) }
+    const other = { platform: element("node", "10", [47.6001, -122.394]), stop: null }
+
+    const warning = notReached(check([other, east, west], [other, west]))
+
+    assert.deepEqual(warning.extra, ["20"], "there is something to show: the platform they share")
+})
+
+test("a stop that is in the route as its platform alone counts as reached", () => {
+    // the engine leaves a stop position that is not on the path out of its pair
+    const pair = { platform: element("node", "30", [47.6001, -122.397]), stop: element("node", "31", [47.61, -122.397]) }
+    const lone = { platform: element("node", "10", [47.6001, -122.394]), stop: null }
+    const missed = { platform: element("node", "11", [47.6001, -122.392]), stop: null }
+
+    const warning = notReached(check([pair, lone, missed], [{ platform: pair.platform, stop: null }, lone]))
+
+    assert.deepEqual(warning.extra, ["11"])
+})
+
+test("a stop the route serves twice, as a roundtrip does its first, is not counted against another", () => {
+    const first = { platform: element("node", "10", [47.6001, -122.398]), stop: null }
+    const second = { platform: element("node", "11", [47.6001, -122.394]), stop: null }
+
+    assert.equal(notReached(check([first, second], [first, second, first])), undefined)
+})

@@ -352,7 +352,7 @@ test("a stop on the route stays on it when more map groups it differently", () =
 
     assert.deepEqual(session.stops.map((c) => (c.platform ?? c.stop).member), [false, true])
     assert.equal(session.stops[1].platform.member, true)
-    assert.deepEqual(session.toDraft().draft.stops, ["way,301"])
+    assert.deepEqual(session.toDraft().draft.stops, ["way,301+node,201"])
 })
 
 test("a change to a stop can be undone after the stop was grouped differently", () => {
@@ -398,7 +398,7 @@ test("platforms that share a stop position stay apart through more map and a dra
     const { session } = opened(result({ stops: sharedStopPosition() }))
     session.commit(stopEntry("Add stop", session.stops[1], true))
     const { draft } = session.toDraft()
-    assert.deepEqual(draft.stops, ["node,101", "node,601"])
+    assert.deepEqual(draft.stops, ["node,101", "node,601+node,500"])
 
     session.load(result({ stops: sharedStopPosition(), fetchMerge: true }))
     assert.deepEqual(session.stops.map((c) => Boolean(c.platform.member)), [true, true, false])
@@ -420,6 +420,65 @@ test("the result of the query is left as it was", () => {
     assert.equal(data.busStops[1].stop.member, null)
     assert.equal(data.busStops[1].stop, data.busStops[2].stop)
     assert.notEqual(session.stops[1].stop, session.stops[2].stop)
+})
+
+// A platform between two tracks, with a stop position on each: the engine
+// returns a collection for each, and cannot tell which one the relation means,
+// so neither is on the route.
+const islandPlatform = () => {
+    const island = { type: "way", id: 700, member: null, latLng: [47.6, -122.4], name: "Hub" }
+    const track = (id, lat) => ({ type: "node", id, member: null, latLng: [lat, -122.4], name: "Hub" })
+    return [platform(101, true), { platform: island, stop: track(701, 47.5999) }, { platform: island, stop: track(702, 47.6001) }]
+}
+
+test("of two stops with the same platform, a change is to the one it was made to", () => {
+    const { session } = opened(result({ stops: islandPlatform() }))
+    const members = () => session.stops.map((c) => Boolean(c.platform.member))
+
+    // the second of the two, as when its pin is clicked
+    const changes = session.commit(stopEntry("Add stop Hub", session.stops[2], true))
+    assert.deepEqual(changes.stops, [[2, true]])
+    assert.deepEqual(members(), [true, false, true])
+    assert.deepEqual(session.calcInput().busStops.map((c) => c.stop?.id), [undefined, 702])
+
+    // and the first
+    session.commit(stopEntry("Add stop Hub", session.stops[1], true))
+    assert.deepEqual(members(), [true, true, true])
+
+    session.undo()
+    assert.deepEqual(members(), [true, false, true])
+    session.undo()
+    assert.deepEqual(members(), [true, false, false])
+    session.redo()
+    assert.deepEqual(members(), [true, false, true])
+})
+
+test("which of two stops with the same platform is on the route survives more map and a draft", () => {
+    const { session } = opened(result({ stops: islandPlatform() }))
+    session.commit(stopEntry("Add stop Hub", session.stops[2], true))
+    const { draft, history } = session.toDraft()
+    assert.deepEqual(draft.stops, ["node,101", "way,700+node,702"])
+
+    session.load(result({ stops: islandPlatform(), fetchMerge: true }))
+    assert.deepEqual(session.stops.map((c) => Boolean(c.platform.member)), [true, false, true])
+
+    const restored = createSession()
+    restored.open(5)
+    restored.load(result({ stops: islandPlatform(), fetchMerge: true }), JSON.parse(JSON.stringify({ ...draft, history })))
+    assert.deepEqual(restored.stops.map((c) => Boolean(c.platform.member)), [true, false, true])
+
+    restored.undo()
+    assert.deepEqual(restored.stops.map((c) => Boolean(c.platform.member)), [true, false, false])
+})
+
+test("a change saved before pairs were remembered is to the first stop with that platform", () => {
+    const { session } = opened(result({ stops: islandPlatform() }))
+
+    // as an older page saved it: the platform's key alone
+    const changes = session.commit({ label: "Add stop Hub", stops: [{ key: "way,700", before: false, after: true }] })
+
+    assert.deepEqual(changes.stops, [[1, true]])
+    assert.deepEqual(session.stops.map((c) => Boolean(c.platform.member)), [true, true, false])
 })
 
 test("an end way that was deleted on OpenStreetMap moves to where the relation ends there", () => {

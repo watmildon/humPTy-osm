@@ -7,14 +7,14 @@
 // {
 //   label: "Remove way",
 //   ways: [{ id: "123_2_5", nodes: [1, 2, 3], before: true, after: false }],
-//   stops: [{ key: "node,456", before: false, after: true }],
+//   stops: [{ key: "way,123+node,456", before: false, after: true }],   // a collection key, see stops.js
 //   start: { before: { id, nodes }, after: { id, nodes } },   // the first way of the route
 //   stop: { before: { id, nodes }, after: { id, nodes } },    // the last way
 // }
 //
 // Ways are kept with their nodes, as the pieces of a way can be cut differently
 // by the time the entry is undone (see wayPieces.js).
-import { isStopMember as isMember, stopKey, stopKeys } from "./stops.js"
+import { collectionKey, findCollection, isStopMember as isMember } from "./stops.js"
 import { findPiece, findPieces } from "./wayPieces.js"
 
 export const HISTORY_LIMIT = 100
@@ -31,7 +31,7 @@ export const waysEntry = (label, pieces, member) => ({
 
 export const stopEntry = (label, collection, member) => ({
     label,
-    stops: isMember(collection) === member ? [] : [{ key: stopKey(collection), before: !member, after: member }],
+    stops: isMember(collection) === member ? [] : [{ key: collectionKey(collection), before: !member, after: member }],
 })
 
 // which: "start" or "stop"
@@ -75,14 +75,13 @@ export const resolveEntry = (entry, direction, state) => {
         result.points.push(...piece.latLngs)
     }
 
-    // A stop is found by any of its elements: it may be grouped differently
-    // by now (see stops.js).
+    // the one collection the key stands for: it may be grouped differently
+    // by now (see stops.js)
     for (const item of entry.stops ?? []) {
-        for (const [index, collection] of state.stops.entries()) {
-            if (!stopKeys(collection).includes(item.key) || isMember(collection) === item[side]) continue
-            result.stops.push([index, item[side]])
-            result.points.push((collection.platform ?? collection.stop).latLng)
-        }
+        const index = findCollection(state.stops, item.key)
+        if (index === -1 || isMember(state.stops[index]) === item[side]) continue
+        result.stops.push([index, item[side]])
+        result.points.push((state.stops[index].platform ?? state.stops[index].stop).latLng)
     }
 
     return result

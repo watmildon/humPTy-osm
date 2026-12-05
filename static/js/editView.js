@@ -5,6 +5,7 @@ import { describeError } from "./api.js"
 import { removeDraft } from "./core/drafts.js"
 import { waysEntry } from "./core/history.js"
 import { describeDataAge, escapeHtml, formatSavedAt } from "./core/text.js"
+import { pinPlacer } from "./core/visibility.js"
 import { SEVERITY_HIGH, SEVERITY_LOW, SEVERITY_UNCHANGED, WARNING_STOPS_FAR_AWAY, WARNING_STOPS_NOT_REACHED, WARNING_WAYS_NOT_USED } from "./engine/codes.js"
 import { refreshMapData } from "./downloadTriggers.js"
 import { onDraftSaveFailure, saveCurrentDraft } from "./draftSaver.js"
@@ -169,7 +170,7 @@ const processRouteWarnings = (data) => {
             }
 
             editWarnings.appendChild(child)
-        } else if (warning.code === WARNING_STOPS_FAR_AWAY || warning.code === WARNING_STOPS_NOT_REACHED) {
+        } else if ((warning.code === WARNING_STOPS_FAR_AWAY || warning.code === WARNING_STOPS_NOT_REACHED) && warning.extra.length > 0) {
             const child = createElementFromHTML(`
             <div class="warning warning-${severityText}">
                 <div class="warning-message">${escapeHtml(warning.message)}</div>
@@ -185,9 +186,8 @@ const processRouteWarnings = (data) => {
                     (c) => (c.platform && c.platform.id === stopId) || (c.stop && c.stop.id === stopId),
                 )
 
-                if (stop)
-                    if (stop.platform) showOnMap(stop.platform.latLng, 19)
-                    else showOnMap(stop.stop.latLng, 19)
+                // where its pin is
+                if (stop) showOnMap(pinPlacer(session.stops)(stop), 19)
             }
 
             editWarnings.appendChild(child)

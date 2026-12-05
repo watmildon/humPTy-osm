@@ -3,7 +3,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { isStopMember, setStopMembers, stopElement, stopKey, stopKeys, stopMemberKeys } from "../static/js/core/stops.js"
+import { collectionKey, findCollection, isStopMember, setStopMembers, stopElement, stopKey, stopKeys, stopMemberKeys } from "../static/js/core/stops.js"
 
 const platform = (id, member, type = "node") => ({ type, id, member })
 const position = (id, member) => ({ type: "node", id, member })
@@ -38,7 +38,7 @@ test("the member keys are those of the collections on the route, in order", () =
         { platform: null, stop: null },
     ]
     assert.deepEqual(stops.map(stopKeys), [["node,1", "node,2"], ["node,3"], ["node,4"], []])
-    assert.deepEqual(stopMemberKeys(stops), ["node,1", "node,4"])
+    assert.deepEqual(stopMemberKeys(stops), ["node,1+node,2", "node,4"])
     assert.deepEqual(stopMemberKeys(null), [], "nothing loaded")
 })
 
@@ -109,7 +109,7 @@ test("of two platforms served from one stop position, only the one on the route 
         { platform: platform(2, false), stop: position(5, false) },
     ]
     const keys = stopMemberKeys(loaded)
-    assert.deepEqual(keys, ["node,1"])
+    assert.deepEqual(keys, ["node,1+node,5"])
 
     const again = [
         { platform: platform(1, false), stop: position(5, false) },
@@ -119,6 +119,43 @@ test("of two platforms served from one stop position, only the one on the route 
 
     assert.deepEqual(again.map(isStopMember), [true, false])
     assert.deepEqual(again.map((c) => c.stop.member), [true, false])
+})
+
+test("the key of a collection names both of its elements", () => {
+    assert.equal(collectionKey({ platform: platform(1, true, "way"), stop: position(2, true) }), "way,1+node,2")
+    assert.equal(collectionKey({ platform: platform(3, false), stop: null }), "node,3")
+    assert.equal(collectionKey({ platform: null, stop: position(4, true) }), "node,4")
+    assert.equal(collectionKey({ platform: null, stop: null }), null)
+})
+
+// A platform between two tracks: a collection with the stop position on each.
+const island = (first, second) => [
+    { platform: platform(1, first, "way"), stop: position(5, first) },
+    { platform: platform(1, second, "way"), stop: position(6, second) },
+]
+
+test("of two collections with the same platform, only the one on the route is remembered", () => {
+    const keys = stopMemberKeys(island(false, true))
+    assert.deepEqual(keys, ["way,1+node,6"])
+
+    const again = island(false, false)
+    setStopMembers(again, keys)
+    assert.deepEqual(again.map(isStopMember), [false, true])
+})
+
+test("a remembered key stands for one collection: that pair, or else the first with its platform", () => {
+    const stops = [{ platform: platform(9, false), stop: null }, ...island(false, false)]
+
+    assert.equal(findCollection(stops, "way,1+node,6"), 2)
+    assert.equal(findCollection(stops, "way,1+node,5"), 1)
+    assert.equal(findCollection(stops, "node,9"), 0)
+    // the stop position has gone to another platform since: found by the platform
+    assert.equal(findCollection(stops, "way,1+node,77"), 1)
+    // saved before pairs were remembered: the platform's key
+    assert.equal(findCollection(stops, "way,1"), 1)
+    // a stop position that stood alone and has a platform now
+    assert.equal(findCollection(stops, "node,6"), 2)
+    assert.equal(findCollection(stops, "node,404"), -1)
 })
 
 test("keys from an older draft, one for each stop, still match", () => {

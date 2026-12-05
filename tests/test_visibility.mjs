@@ -3,7 +3,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { STOP_NEAR_WAY_METERS, memberSegmentBoxes, visibleStops, visibleWayIds } from "../static/js/core/visibility.js"
+import { STOP_NEAR_WAY_METERS, memberSegmentBoxes, pinPlacer, visibleStops, visibleWayIds } from "../static/js/core/visibility.js"
 
 const way = (id, member, connectedTo = [], latLngs = []) => ({ id, member, connectedTo, latLngs })
 const waysOf = (...list) => Object.fromEntries(list.map((w) => [w.id, w]))
@@ -88,4 +88,50 @@ test("a pair is placed and judged by its platform", () => {
 
     assert.deepEqual(visibleStops(stops, (latLng) => latLng[0] === 5), [{ index: 0, latLng: [5, 5], member: false, name: "Main Street &amp; 1st" }])
     assert.deepEqual(visibleStops(stops, (latLng) => latLng[0] === 9), [])
+})
+
+const element = (type, id, latLng) => ({ type, id, name: "Hub", member: false, latLng })
+
+test("a pin goes on the platform, or on the stop position when there is no platform", () => {
+    const pair = { platform: element("way", 1, [10, 10]), stop: element("node", 2, [20, 20]) }
+    const lone = { platform: null, stop: element("node", 3, [30, 30]) }
+    const placeOf = pinPlacer([pair, lone])
+
+    assert.deepEqual(placeOf(pair), [10, 10])
+    assert.deepEqual(placeOf(lone), [30, 30])
+})
+
+test("stops with the same platform get a pin each, on their stop positions", () => {
+    const island = element("way", 1, [10, 10])
+    const east = { platform: island, stop: element("node", 5, [10, 11]) }
+    const west = { platform: island, stop: element("node", 6, [10, 9]) }
+    const placeOf = pinPlacer([east, west])
+
+    assert.deepEqual(placeOf(east), [10, 11])
+    assert.deepEqual(placeOf(west), [10, 9])
+
+    // both are shown where they are placed, and judged near the route there
+    const shown = visibleStops([east, west], (latLng) => latLng[1] === 9)
+    assert.deepEqual(shown.map((s) => [s.index, s.latLng]), [[1, [10, 9]]])
+})
+
+test("platforms served from the same stop position keep their pins on the platforms", () => {
+    const position = element("node", 5, [10, 10])
+    const bayA = { platform: element("node", 1, [11, 10]), stop: position }
+    const bayB = { platform: element("node", 2, [12, 10]), stop: position }
+    const placeOf = pinPlacer([bayA, bayB])
+
+    assert.deepEqual(placeOf(bayA), [11, 10])
+    assert.deepEqual(placeOf(bayB), [12, 10])
+})
+
+test("two platforms with two stop positions, every combination: four pins in four places", () => {
+    const [platformA, platformB] = [element("way", 1, [10, 10]), element("way", 2, [10, 14])]
+    const [east, west] = [element("node", 5, [12, 12]), element("node", 6, [8, 12])]
+    const stops = [platformA, platformB].flatMap((platform) => [east, west].map((stop) => ({ platform, stop })))
+    const placeOf = pinPlacer(stops)
+
+    const places = stops.map((collection) => placeOf(collection).join())
+    assert.deepEqual(places, ["11,11", "9,11", "11,13", "9,13"])
+    assert.equal(new Set(places).size, 4)
 })
