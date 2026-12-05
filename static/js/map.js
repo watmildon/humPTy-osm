@@ -141,12 +141,14 @@ export const fitToBounds = (bounds) => {
 
 // --- popups ---
 
-// A popup with the given HTML at a position. Close it with .remove().
-export const openPopup = (latLng, html, { className = "", closeOnClick = true, offset = 0, anchor } = {}) =>
-    new maplibregl.Popup({ closeButton: false, closeOnClick, className, offset, anchor, maxWidth: "none" })
+// A popup with the given HTML at a position. Returns a function that closes it.
+export const openPopup = (latLng, html, { className = "", closeOnClick = true, offset = 0, anchor } = {}) => {
+    const popup = new maplibregl.Popup({ closeButton: false, closeOnClick, className, offset, anchor, maxWidth: "none" })
         .setLngLat(toLngLat(latLng))
         .setHTML(html)
         .addTo(map)
+    return () => popup.remove()
+}
 
 // --- controls ---
 

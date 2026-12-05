@@ -29,6 +29,9 @@ export const styleStopName = (name) =>
             .join(""),
     )
 
+// When a draft was saved, in the reader's own date format.
+export const formatSavedAt = (savedAt) => new Date(savedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })
+
 // Data older than this many minutes gets a warning.
 export const STALE_DATA_MINUTES = 30
 

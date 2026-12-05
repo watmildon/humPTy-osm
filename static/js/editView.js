@@ -1,0 +1,272 @@
+// The edit view: what the editor says about the relation that is open (its
+// tags, the age of the data, unsaved changes, the warnings about the route),
+// and the buttons to leave it, start over, refresh and finish.
+import { describeError } from "./api.js"
+import { removeDraft } from "./core/drafts.js"
+import { waysEntry } from "./core/history.js"
+import { describeDataAge, escapeHtml, formatSavedAt } from "./core/text.js"
+import { refreshMapData } from "./downloadTriggers.js"
+import { onDraftSaveFailure, saveCurrentDraft } from "./draftSaver.js"
+import { loadRelation } from "./loadView.js"
+import { showOnMap } from "./map.js"
+import { showMessage } from "./messageBox.js"
+import { session } from "./session.js"
+import { createElementFromHTML } from "./utils.js"
+import { currentView, switchView, takeSubmitWish } from "./views.js"
+
+const editBackBtn = document.querySelector("#view-edit .btn-back")
+const editStartOverBtn = document.querySelector("#view-edit .btn-start-over")
+const editRefreshBtn = document.querySelector("#view-edit .btn-refresh")
+const editTags = document.getElementById("edit-tags")
+const editWarnings = document.getElementById("edit-warnings")
+const editDataAge = document.getElementById("edit-data-age")
+const editDraftNotice = document.getElementById("edit-draft-notice")
+const editSubmitBtn = document.querySelector("#view-edit .btn-next")
+
+// --- unsaved changes ---
+
+const showDraftNotice = (alertClass, text, { discardButton = false } = {}) => {
+    editDraftNotice.innerHTML = ""
+    editDraftNotice.className = `small py-1 px-2 mb-2 alert ${alertClass}`
+
+    const message = document.createElement("div")
+    if (alertClass === "alert-warning") message.className = "notice-warning"
+    message.innerText = text
+    editDraftNotice.appendChild(message)
+
+    if (discardButton) {
+        const button = document.createElement("button")
+        button.className = "btn btn-sm btn-outline-danger mt-1"
+        button.innerText = "Discard my changes"
+        button.onclick = () => startOver()
+        editDraftNotice.appendChild(button)
+    }
+}
+
+const hideDraftNotice = () => {
+    editDraftNotice.innerHTML = ""
+    editDraftNotice.className = "small py-1 px-2 mb-2 d-none"
+}
+
+const showRestoredNotice = (draft, currentVersion) => {
+    const when = formatSavedAt(draft.savedAt)
+    const changed = draft.relationVersion != null && currentVersion != null && draft.relationVersion !== currentVersion
+
+    if (changed)
+        showDraftNotice(
+            "alert-warning",
+            `Restored your unsaved changes from ${when}. The relation has been changed on OpenStreetMap since then (version ${draft.relationVersion} → ${currentVersion}). Uploading replaces its ways and stops with yours, so check them against the current version first.`,
+            { discardButton: true },
+        )
+    else showDraftNotice("alert-secondary", `Restored your unsaved changes from ${when}.`, { discardButton: true })
+}
+
+onDraftSaveFailure(() =>
+    showDraftNotice(
+        "alert-warning",
+        "Your changes could not be saved in this browser (its storage is full or turned off), so they will be lost if this page is closed.",
+    ),
+)
+
+// --- the relation ---
+
+// A query result was taken in by the session (with a draft, when one was restored).
+session.on("load", ({ data, draft }) => {
+    processRelationTags(data)
+    processDataAge(data)
+    switchView("edit")
+
+    if (draft) showRestoredNotice(draft, data.relationVersion)
+
+    // the download history may have grown
+    saveCurrentDraft()
+})
+
+session.on("clear", hideDraftNotice)
+
+// How old the downloaded data is, with a warning when the server is behind
+// (see describeDataAge).
+const processDataAge = (data) => {
+    const age = describeDataAge(data, Date.now())
+    if (!age) {
+        editDataAge.classList.add("d-none")
+        return
+    }
+
+    editDataAge.innerText = age.text
+    editDataAge.classList.remove("d-none")
+    editDataAge.classList.toggle("alert", age.stale)
+    editDataAge.classList.toggle("alert-warning", age.stale)
+    editDataAge.classList.toggle("notice-warning", age.stale)
+    editDataAge.classList.toggle("text-muted", !age.stale)
+}
+
+const processRelationTags = (data) => {
+    const dummyDiv = document.createElement("div")
+
+    if (data.nameOrRef) dummyDiv.appendChild(createElementFromHTML(`<tr><td colspan="2">${escapeHtml(data.nameOrRef)}</td></tr>`))
+
+    const interestingTags = ["fixme", "note", "from", "via", "to", "network", "operator", "roundtrip"]
+
+    for (const tag of interestingTags)
+        if (data.tags[tag])
+            dummyDiv.appendChild(
+                createElementFromHTML(
+                    `<tr><td class="key">${tag}</td><td class="value">${escapeHtml(data.tags[tag])}</td></tr>`,
+                ),
+            )
+
+    editTags.innerHTML = dummyDiv.innerHTML
+}
+
+// --- the route ---
+
+// Takes ways off the route, except its first and last way.
+const removeMembersList = (wayIds) => {
+    const pieces = wayIds.filter((wayId) => wayId !== session.startWay.id && wayId !== session.stopWay.id).map((wayId) => session.ways[wayId])
+    session.commit(waysEntry(pieces.length === 1 ? "Deselect unused way" : `Deselect ${pieces.length} unused ways`, pieces, false))
+}
+
+const processRouteWarnings = (data) => {
+    if (currentView() === "submit") switchView("edit")
+
+    editSubmitBtn.classList.add("d-none")
+
+    editWarnings.innerHTML = ""
+    let highestSeverityLevel = 0
+
+    for (const warning of data.warnings) {
+        const severityLevel = warning.severity
+        const severityText = {
+            0: "LOW",
+            1: "HIGH",
+            10: "UNCHANGED",
+        }[severityLevel]
+
+        highestSeverityLevel = Math.max(highestSeverityLevel, severityLevel)
+
+        if (warning.message === "Some ways are not used") {
+            const child = createElementFromHTML(`
+            <div class="warning warning-${severityText}">
+                <div class="warning-message">${escapeHtml(warning.message)}</div>
+                <div class="btn-group-vertical ms-2">
+                    <button class="btn primary btn-primary">Show me</button>
+                    <button class="btn secondary btn-outline-danger">Deselect all</button>
+                </div>
+            </div>`)
+
+            child.querySelector("button.primary").onclick = () => {
+                // show me
+                const wayId = warning.extra[0]
+                const way = session.ways[wayId]
+                showOnMap(way.midpoint, 19)
+            }
+
+            child.querySelector("button.secondary").onclick = () => {
+                // deselect all
+                removeMembersList(warning.extra)
+            }
+
+            editWarnings.appendChild(child)
+        } else if (warning.message === "Some stops are far away" || warning.message === "Some stops are not reached") {
+            const child = createElementFromHTML(`
+            <div class="warning warning-${severityText}">
+                <div class="warning-message">${escapeHtml(warning.message)}</div>
+                <div class="btn-group-vertical ms-2">
+                    <button class="btn primary btn-primary">Show me</button>
+                </div>
+            </div>`)
+
+            child.querySelector("button.primary").onclick = () => {
+                // show me
+                const stopId = warning.extra[0]
+                const stop = session.stops.find(
+                    (c) => (c.platform && c.platform.id === stopId) || (c.stop && c.stop.id === stopId),
+                )
+
+                if (stop)
+                    if (stop.platform) showOnMap(stop.platform.latLng, 19)
+                    else showOnMap(stop.stop.latLng, 19)
+            }
+
+            editWarnings.appendChild(child)
+        } else {
+            editWarnings.appendChild(
+                createElementFromHTML(`
+            <div class="warning warning-${severityText}">
+                <div class="warning-message">${escapeHtml(warning.message)}</div>
+            </div>`),
+            )
+        }
+    }
+
+    editSubmitBtn.classList.toggle("mt-2", data.warnings.length > 0)
+
+    // after signing in to upload: straight on to the summary, if the route allows
+    const submitWanted = takeSubmitWish()
+
+    if (highestSeverityLevel === 0) {
+        editSubmitBtn.classList.remove("d-none")
+        if (submitWanted) switchView("submit")
+    }
+}
+
+// A route was calculated, or could not be, or the one there was has gone
+// because something changed. Only a route of what is on the screen can be
+// finished and uploaded.
+session.on("route", ({ route, error }) => {
+    if (error) {
+        console.error(error)
+        processRouteWarnings({
+            warnings: [{ severity: 1, message: `Route calculation failed: ${describeError(error)}`, extra: [] }],
+        })
+    } else if (route) processRouteWarnings(route)
+    else {
+        if (currentView() === "submit") switchView("edit")
+        editSubmitBtn.classList.add("d-none")
+
+        // the warnings shown are about the route that has gone
+        for (const button of editWarnings.querySelectorAll("button")) button.disabled = true
+    }
+})
+
+// --- the buttons ---
+
+editBackBtn.onclick = () => session.clear()
+
+// Drops the changes and loads the relation again, as it is on OpenStreetMap
+// now, with freshly downloaded map data.
+const startOver = () => {
+    if (session.relationId === null) return
+    if (session.edited && !confirm("Discard your changes to this relation and load it as it is on OpenStreetMap?")) return
+
+    const id = session.relationId
+    removeDraft(id)
+    session.clear()
+    loadRelation(id, { restoreDraft: false })
+}
+
+editStartOverBtn.onclick = startOver
+
+// Downloads the map data again (the same cells) and keeps the changes and
+// what can be undone: to pick up what was changed on OpenStreetMap in the
+// meantime, as after a conflict on upload.
+editRefreshBtn.onclick = () => {
+    const buttons = [editBackBtn, editStartOverBtn, editRefreshBtn]
+    for (const button of buttons) button.disabled = true
+
+    const defaultInnerText = editRefreshBtn.innerText
+    editRefreshBtn.innerText = "Refreshing..."
+
+    refreshMapData()
+        .catch((error) => {
+            console.error(error)
+            showMessage("danger", "Refreshing the map data failed", escapeHtml(describeError(error)))
+        })
+        .finally(() => {
+            editRefreshBtn.innerText = defaultInnerText
+            for (const button of buttons) button.disabled = false
+        })
+}
+
+editSubmitBtn.onclick = () => switchView("submit")

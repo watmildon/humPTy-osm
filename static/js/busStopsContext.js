@@ -1,18 +1,16 @@
 import { openInOpenStreetMap, openPopup } from "./map.js"
 
-let popup = null
+let closePopup = null
 
 export function clearBusStopsPopup() {
-    if (popup) {
-        popup.remove()
-        popup = null
-    }
+    closePopup?.()
+    closePopup = null
 }
 
 export function showContextMenu(latLng, stop) {
     clearBusStopsPopup()
 
-    popup = openPopup(
+    closePopup = openPopup(
         latLng,
         `
             <div class="btn-group text-center">

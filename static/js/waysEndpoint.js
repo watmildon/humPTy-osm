@@ -5,7 +5,7 @@ import { openInOpenStreetMap, openPopup } from "./map.js"
 import { showEndpoints } from "./mapView.js"
 import { session } from "./session.js"
 
-let popup = null
+let closePopup = null
 
 const draw = () => showEndpoints(session.startWay?.midpoint, session.stopWay?.midpoint)
 
@@ -26,16 +26,14 @@ session.on("edit", ({ changes }) => {
 })
 
 function clearPopup() {
-    if (popup) {
-        popup.remove()
-        popup = null
-    }
+    closePopup?.()
+    closePopup = null
 }
 
 export function showContextMenu(latLng, way) {
     clearPopup()
 
-    popup = openPopup(
+    closePopup = openPopup(
         latLng,
         `
             <div class="btn-group text-center">

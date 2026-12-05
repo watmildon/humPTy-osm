@@ -155,7 +155,7 @@ const setHoveredWay = (id) => {
 let tooltip = null
 let tooltipStop = null
 const hideTooltip = () => {
-    tooltip?.remove()
+    tooltip?.()
     tooltip = null
     tooltipStop = null
 }

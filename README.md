@@ -103,7 +103,7 @@ Things to know:
 | Path | Contents |
 |---|---|
 | `index.html`, `config.js` | The page and its configuration |
-| `static/js/` | The page's scripts: what is on screen. Each part of the editor (the ways, the stops, the ends of the route, the route line, the panel, undo, the downloads) reads the one editing session and listens for its events; none imports another, and `app.js` loads them all. Only `map.js` and `mapView.js` touch the map library: the first sets up the map, the second draws on it and handles clicks |
+| `static/js/` | The page's scripts: what is on screen. Each part of the editor reads the one editing session and listens for its events, and `app.js` loads them all: what is on the map (`waysLayer.js`, `busStopsLayer.js`, `waysEndpoint.js`, `antPathLayer.js`), the panel over the map with its three views (`loadView.js`, `editView.js`, `submitView.js`), undo (`edits.js`), saving drafts (`draftSaver.js`) and the two queues (`waysRoute.js`, `downloadTriggers.js`). Only `map.js` and `mapView.js` touch the map library: the first sets up the map, the second draws on it and handles clicks |
 | `static/js/core/` | Page logic that needs no page, so it also runs (and is tested) under Node. `session.js` is the editing session: the relation that is open, the map data loaded for it, the user's changes and the calculated route. With it: the two queues (calculating the route after every change, downloading map), undo history, drafts, carrying a selection over when ways are cut differently, which ways and stops to show, text for the page |
 | `static/js/engine/` | The engine. `engine.js` is the entry point |
 | `tests/` | Tests |
@@ -145,6 +145,7 @@ node tests/browser_smoke.mjs --postpass   # the same, downloading with Postpass
 | `test_stop_members.mjs` | Which stops are on the route, and putting that back after a download (page code) |
 | `test_visibility.mjs` | Which ways and stops are shown on the map (page code) |
 | `test_page_text.mjs` | Text and HTML made from OpenStreetMap data, including hostile names (page code) |
+| `test_start_params.mjs` | What the page's address asks for at start-up: a relation, loading it, going on to the summary (page code) |
 | `test_storage_keys.mjs` | Moving what the browser stored under the old name's keys to the new ones (page code) |
 | `test_parity.mjs` | Real routes with recorded traffic, compared with stored results. Skipped without the recordings |
 

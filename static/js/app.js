@@ -3,17 +3,18 @@ import { config } from "../../config.js"
 import { completeLogin, fetchUser, loginAvailable, logout } from "./auth.js"
 import { showMessage } from "./messageBox.js"
 import { applySettings } from "./settings.js"
+import { readStartParams } from "./core/startParams.js"
 import { escapeHtml } from "./core/text.js"
 
-// Finish a login first: it restores the address (including ?relation=) that
-// the menu reads when it loads.
+// Finish a login first: it restores the address (including ?relation=), which
+// is read below, and by the map when it loads.
 const loginError = await completeLogin()
 
 applySettings().catch((error) => console.error(error))
 
-// The parts of the editor. Each listens to the session (session.js) and none
-// imports another, so they are all loaded here. They come after the login is
-// finished because the map, too, reads the address when it loads.
+// The parts of the editor. Each listens to the session (session.js), so they
+// are all loaded here: what is on the map, the two queues, and the panel over
+// the map with its three views.
 await import("./waysLayer.js")
 await import("./busStopsLayer.js")
 await import("./waysEndpoint.js")
@@ -21,7 +22,29 @@ await import("./antPathLayer.js")
 await import("./waysRoute.js")
 await import("./downloadTriggers.js")
 await import("./edits.js")
-const { loginAndReturn, updateUploadButton } = await import("./menu.js")
+const { wantSubmit } = await import("./views.js")
+const { loadRelation, prefillRelationId } = await import("./loadView.js")
+await import("./editView.js")
+const { updateUploadButton } = await import("./submitView.js")
+const { loginAndReturn } = await import("./loginReturn.js")
+
+// What the address asks for (see core/startParams.js): that is how a link
+// opens a relation, and how the page comes back from signing in.
+{
+    const start = readStartParams(window.location.search)
+    if (start.relationId !== null) prefillRelationId(start.relationId)
+
+    if (start.hasUploadFlag) {
+        const url = new URL(window.location.href)
+        url.searchParams.delete("upload")
+        window.history.replaceState(null, "", url)
+    }
+
+    if (start.load) {
+        wantSubmit(start.submit)
+        loadRelation(start.relationId, { restoreDraft: true })
+    }
+}
 
 if (loginError) showMessage("danger", "Sign-in failed", escapeHtml(loginError))
 
