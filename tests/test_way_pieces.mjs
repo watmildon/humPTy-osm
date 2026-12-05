@@ -1,4 +1,4 @@
-// Unit tests for static/js/wayPieces.js: carrying the user's way selection over
+// Unit tests for static/js/core/wayPieces.js: carrying the user's way selection over
 // when the pieces of a way are cut differently (after more map is downloaded,
 // or when a draft is restored on newer data).
 //
@@ -6,7 +6,7 @@
 
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { carryOverMembership, findPiece, piecesForDraft, piecesFromDraft } from "../static/js/wayPieces.js"
+import { carryOverMembership, findPiece, piecesForDraft, piecesFromDraft } from "../static/js/core/wayPieces.js"
 
 // nodes 1..20 in a north-south line, 0.001° (about 111 m) apart
 const latLngOf = (node) => [47.6 + node * 0.001, -122.4]

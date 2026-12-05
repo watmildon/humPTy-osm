@@ -14,18 +14,10 @@
 //
 // Ways are kept with their nodes, as the pieces of a way can be cut differently
 // by the time the entry is undone (see wayPieces.js).
+import { isStopMember as isMember, stopKey } from "./stops.js"
 import { findPiece, findPieces } from "./wayPieces.js"
 
 export const HISTORY_LIMIT = 100
-
-// As in busStopsLayer.js: "type,id" of the platform, or of the stop when
-// there is no platform.
-export const stopKey = (collection) => {
-    const element = collection.platform ?? collection.stop
-    return element ? `${element.type},${element.id}` : null
-}
-
-const isMember = (collection) => (collection.platform ?? collection.stop)?.member === true
 
 const pieceRef = (way) => (way ? { id: way.id, nodes: way.nodes } : null)
 

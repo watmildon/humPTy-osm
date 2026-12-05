@@ -1,9 +1,10 @@
 import { updateBusStopsVisibility } from "./busStopsLayer.js"
 import { commit } from "./edits.js"
-import { waysEntry } from "./history.js"
+import { waysEntry } from "./core/history.js"
+import { memberSegmentBoxes, visibleWayIds } from "./core/visibility.js"
 import { fitToBounds } from "./map.js"
 import { setMapHandlers, showWays } from "./mapView.js"
-import { carryOverMembership, piecesForDraft, piecesFromDraft } from "./wayPieces.js"
+import { carryOverMembership, piecesForDraft, piecesFromDraft } from "./core/wayPieces.js"
 import { showContextMenu, startWay, stopWay } from "./waysEndpoint.js"
 import { requestCalcBusRoute } from "./waysRoute.js"
 
@@ -35,33 +36,12 @@ export function processRelationWaysData(fetchData, draft = null) {
     }
 }
 
+// A spatial index of the surroundings of the route (see visibility.js).
 function createWaysRBush() {
     if (!waysData) return null
 
-    const maxDistanceMeters = 250
-    const maxDistance = maxDistanceMeters / 111111
-    const segmentBoundingBoxes = []
-
-    for (const way of Object.values(waysData)) {
-        if (!way.member) continue
-
-        for (let i = 0; i < way.latLngs.length - 1; i++) {
-            const start = way.latLngs[i]
-            const end = way.latLngs[i + 1]
-
-            const bbox = {
-                minX: Math.min(start[0], end[0]) - maxDistance,
-                minY: Math.min(start[1], end[1]) - maxDistance,
-                maxX: Math.max(start[0], end[0]) + maxDistance,
-                maxY: Math.max(start[1], end[1]) + maxDistance,
-            }
-
-            segmentBoundingBoxes.push(bbox)
-        }
-    }
-
     const tree = rbush()
-    tree.load(segmentBoundingBoxes)
+    tree.load(memberSegmentBoxes(waysData))
     return tree
 }
 
@@ -87,26 +67,7 @@ export const applyWayMembers = (changes) => {
 
 // Shown are the members of the route and the ways connected to them.
 function updateWaysVisibility() {
-    if (!waysData) {
-        showWays([])
-        return
-    }
-
-    const visibleWays = new Set()
-
-    for (const way of Object.values(waysData)) {
-        if (!way.member) continue
-
-        // add the way itself ..
-        visibleWays.add(way.id)
-
-        // .. and all the ways it is connected to
-        for (const connectedWayId of way.connectedTo) {
-            visibleWays.add(connectedWayId)
-        }
-    }
-
-    showWays([...visibleWays].map((wayId) => waysData[wayId]))
+    showWays(waysData ? visibleWayIds(waysData).map((wayId) => waysData[wayId]) : [])
 }
 
 setMapHandlers({

@@ -3,7 +3,7 @@
 // Downloading more map adds cuts, so the pieces the user selected can come
 // back with new IDs. Membership is therefore carried over by position: segment
 // by segment (pairs of consecutive nodes), which do not depend on the cuts.
-import { haversine_distance } from "./utils.js"
+import { haversineDistance } from "../engine/geo.js"
 
 export const baseWayId = (id) => id.split("_")[0]
 
@@ -17,7 +17,7 @@ const segmentKeys = (piece) => {
 }
 
 // zero-length segments (repeated nodes) still count a little
-const segmentLength = (piece, i) => Math.max(haversine_distance(piece.latLngs[i], piece.latLngs[i + 1]), 0.01)
+const segmentLength = (piece, i) => Math.max(haversineDistance(piece.latLngs[i], piece.latLngs[i + 1]), 0.01)
 
 // Sets way.member on every piece in ways (as loaded: { id: piece }) from the
 // previous pieces ([{ id, member, nodes? }]). A piece is a member when most of

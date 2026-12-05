@@ -2,57 +2,26 @@ import { clearBusStopsPopup, showContextMenu } from "./busStopsContext.js"
 import { setMapHandlers, showStops } from "./mapView.js"
 import { relationTags } from "./menu.js"
 import { commit } from "./edits.js"
-import { stopEntry } from "./history.js"
-import { getBusCollectionName } from "./utils.js"
+import { stopEntry } from "./core/history.js"
+import { setStopMembers, stopElement, stopMemberKeys } from "./core/stops.js"
+import { visibleStops } from "./core/visibility.js"
 import { waysRBush } from "./waysLayer.js"
 import { requestCalcBusRoute } from "./waysRoute.js"
 
 export let busStopData = null
 
-// The member stops, as "type,id" of the platform (or of the stop when there
-// is no platform).
-export const getStopMembers = () => {
-    const members = []
-
-    for (const entry of busStopData ?? []) {
-        if (entry.platform) {
-            if (entry.platform.member) {
-                members.push(`${entry.platform.type},${entry.platform.id}`)
-            }
-        } else if (entry.stop) {
-            if (entry.stop.member) {
-                members.push(`${entry.stop.type},${entry.stop.id}`)
-            }
-        }
-    }
-
-    return members
-}
+// The member stops, as keys (see core/stops.js).
+export const getStopMembers = () => stopMemberKeys(busStopData)
 
 // savedMembers (from getStopMembers) replaces the membership in fetchData, as
 // when restoring a draft. A merge keeps the membership of the loaded stops.
 export function processBusStopData(fetchData, savedMembers = null) {
     if (fetchData) {
         if (savedMembers || fetchData.fetchMerge) {
-            const memberSet = new Set(savedMembers ?? getStopMembers())
+            const members = savedMembers ?? getStopMembers()
 
             busStopData = fetchData.busStops
-
-            for (const entry of busStopData) {
-                if (entry.platform) {
-                    const member = memberSet.has(`${entry.platform.type},${entry.platform.id}`)
-
-                    entry.platform.member = member
-
-                    if (entry.stop) entry.stop.member = member
-                } else if (entry.stop) {
-                    const member = memberSet.has(`${entry.stop.type},${entry.stop.id}`)
-
-                    if (entry.platform) entry.platform.member = member
-
-                    entry.stop.member = member
-                }
-            }
+            setStopMembers(busStopData, members)
         } else {
             busStopData = fetchData.busStops
         }
@@ -69,26 +38,10 @@ function onBusStopDataChanged() {
 
 // Shown are the member stops, and the others near a member way.
 export function updateBusStopsVisibility() {
-    const shown = []
+    const isNearRoute = (latLng) =>
+        waysRBush.search({ minX: latLng[0], minY: latLng[1], maxX: latLng[0], maxY: latLng[1] }).length > 0
 
-    if (busStopData && waysRBush)
-        for (const [i, busStopCollection] of busStopData.entries()) {
-            const stop = busStopCollection.platform ?? busStopCollection.stop
-            if (!stop) continue
-
-            if (!stop.member) {
-                const nearby = waysRBush.search({
-                    minX: stop.latLng[0],
-                    minY: stop.latLng[1],
-                    maxX: stop.latLng[0],
-                    maxY: stop.latLng[1],
-                })
-
-                if (nearby.length === 0) continue
-            }
-
-            shown.push({ index: i, latLng: stop.latLng, member: stop.member, name: getBusCollectionName(busStopCollection) })
-        }
+    const shown = busStopData && waysRBush ? visibleStops(busStopData, isNearRoute) : []
 
     // the pins show the vehicle of the route: route=bus, trolleybus or tram
     showStops(shown, relationTags?.[relationTags.type])
@@ -96,11 +49,11 @@ export function updateBusStopsVisibility() {
 
 setMapHandlers({
     stopClick: (i) => {
-        const stop = busStopData?.[i]?.platform ?? busStopData?.[i]?.stop
+        const stop = busStopData?.[i] ? stopElement(busStopData[i]) : null
         if (stop) setMemberState(i, !stop.member)
     },
     stopContextMenu: (i, latLng) => {
-        const stop = busStopData?.[i]?.platform ?? busStopData?.[i]?.stop
+        const stop = busStopData?.[i] ? stopElement(busStopData[i]) : null
         if (stop) showContextMenu(latLng, stop)
     },
 })

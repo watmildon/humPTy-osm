@@ -2,11 +2,12 @@ import { call, describeError, onEngineStatus } from "./api.js"
 import { getAccessToken, login, loginAvailable } from "./auth.js"
 import { busStopData, getStopMembers, processBusStopData } from "./busStopsLayer.js"
 import { downloadHistoryData, processRelationDownloadTriggers } from "./downloadTriggers.js"
-import { listDrafts, loadDraft, removeDraft, saveDraft } from "./drafts.js"
+import { listDrafts, loadDraft, removeDraft, saveDraft } from "./core/drafts.js"
 import { editHistory } from "./edits.js"
 import { showOnMap } from "./map.js"
+import { describeDataAge, escapeHtml, getBusCollectionName, styleStopName } from "./core/text.js"
 import { showMessage } from "./messageBox.js"
-import { createElementFromHTML, escapeHtml, getBusCollectionName } from "./utils.js"
+import { createElementFromHTML } from "./utils.js"
 import { processRelationEndpointData, startWay, stopWay } from "./waysEndpoint.js"
 import { getWaysForDraft, processRelationWaysData, removeMembersList, waysData } from "./waysLayer.js"
 import { routeData } from "./waysRoute.js"
@@ -273,33 +274,21 @@ export const processFetchRelationData = (data, draft = null) => {
     saveCurrentDraft()
 }
 
-// Edits are built on the downloaded data, so warn when the server is behind.
-// With Postpass the objects themselves are current; only the list of which
-// objects to download can be behind.
+// How old the downloaded data is, with a warning when the server is behind
+// (see describeDataAge).
 const processDataAge = (data) => {
-    const timestamp = data.overpassTimestamp ? Date.parse(data.overpassTimestamp) : Number.NaN
-    if (Number.isNaN(timestamp)) {
+    const age = describeDataAge(data, Date.now())
+    if (!age) {
         editDataAge.classList.add("d-none")
         return
     }
 
-    const minutes = Math.max(0, Math.round((Date.now() - timestamp) / 60000))
-    const stale = minutes > 30
-    const age = minutes < 120 ? `${minutes} min` : `${Math.round(minutes / 60)} hours`
-
-    if (data.dataSource === "Postpass")
-        editDataAge.innerText = stale
-            ? `The Postpass index is ${age} old. Roads and stops added since then are missing. Everything shown is current OpenStreetMap data.`
-            : `Postpass index: ${age} old, objects downloaded live from OpenStreetMap`
-    else
-        editDataAge.innerText = stale
-            ? `The Overpass data is ${age} old. Recent map changes are missing, and uploading may undo or conflict with them.`
-            : `Overpass data: ${age} old`
+    editDataAge.innerText = age.text
     editDataAge.classList.remove("d-none")
-    editDataAge.classList.toggle("alert", stale)
-    editDataAge.classList.toggle("alert-warning", stale)
-    editDataAge.classList.toggle("notice-warning", stale)
-    editDataAge.classList.toggle("text-muted", !stale)
+    editDataAge.classList.toggle("alert", age.stale)
+    editDataAge.classList.toggle("alert-warning", age.stale)
+    editDataAge.classList.toggle("notice-warning", age.stale)
+    editDataAge.classList.toggle("text-muted", !age.stale)
 }
 
 export const processRelationTags = (data) => {
@@ -472,15 +461,6 @@ editRefreshBtn.onclick = () => {
 
 editSubmitBtn.onclick = () => {
     switchView("submit")
-}
-
-const styleStopName = (name) => {
-    return name.replace(/^(?:\d+)|(?:\d+)$/, (match) => {
-        return match
-            .split("")
-            .map((d) => `<span class="digit digit-${d}">${d}</span>`)
-            .join("")
-    })
 }
 
 export const processRouteStops = (data) => {

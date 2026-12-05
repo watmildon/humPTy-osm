@@ -3,7 +3,7 @@ import { config } from "../../config.js"
 import { completeLogin, fetchUser, loginAvailable, logout } from "./auth.js"
 import { showMessage } from "./messageBox.js"
 import { applySettings } from "./settings.js"
-import { escapeHtml } from "./utils.js"
+import { escapeHtml } from "./core/text.js"
 
 // Finish a login first: it restores the address (including ?relation=) that
 // the menu reads when it loads.

@@ -6,6 +6,7 @@ import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { gunzipSync, gzipSync } from "node:zlib"
 
+import { buildCalcInput } from "../../static/js/engine/calcInput.js"
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..")
 export const FIXTURES = join(ROOT, "tests/fixtures")
@@ -59,36 +60,18 @@ export const recordTransport = (fixture, live) => async (method, url, body, head
 
 // --- scenario steps ---
 
-// The route calculation request, built the way the page does (waysRoute.js).
-export const calcInput = (relationId, queryResult, { deselect = new Set(), stopWay = null } = {}) => {
-    const allWays = Object.values(queryResult.ways).map((way) => (deselect.has(way.id) ? { ...way, member: false } : way))
-
-    const ways = {}
-    const memberPrefixes = new Set()
-    for (const way of allWays) {
-        if (!way.member) continue
-        ways[way.id] = way
-        if (way.id.includes("_")) memberPrefixes.add(way.id.split("_")[0])
-    }
-    for (const way of allWays) {
-        if (way.member) continue
-        if (way.id.includes("_") && memberPrefixes.has(way.id.split("_")[0])) ways[way.id] = way
-    }
-
-    const startId = queryResult.startWay.id
-    const stopId = stopWay ?? queryResult.stopWay.id
-    ways[startId] ??= allWays.find((way) => way.id === startId)
-    ways[stopId] ??= allWays.find((way) => way.id === stopId)
-
-    return {
+// The route calculation request for a query result, built by the function the
+// page uses. deselect: way ids to take off the route first; stopWay: another
+// last way.
+export const calcInput = (relationId, queryResult, { deselect = new Set(), stopWay = null } = {}) =>
+    buildCalcInput({
         relationId: relationId,
-        startWay: startId,
-        stopWay: stopId,
-        ways: ways,
-        busStops: queryResult.busStops.filter((c) => c.platform?.member || c.stop?.member),
+        ways: Object.fromEntries(Object.values(queryResult.ways).map((way) => [way.id, deselect.has(way.id) ? { ...way, member: false } : way])),
+        busStops: queryResult.busStops,
+        startWay: queryResult.startWay.id,
+        stopWay: stopWay ?? queryResult.stopWay.id,
         tags: queryResult.tags,
-    }
-}
+    })
 
 // Shortens the route so that it ends part-way along an OSM way. Returns
 // [new stop way id, way ids to deselect]. The generated change then has to

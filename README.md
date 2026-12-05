@@ -29,21 +29,25 @@ Everything that is not user interface is in [static/js/engine](static/js/engine)
 The engine needs nothing from the browser except `fetch()`, so it also runs under Node (and Deno or Bun), for scripts, checks or a service of your own:
 
 ```js
+import { buildCalcInput } from "./static/js/engine/calcInput.js"
 import { createEngine } from "./static/js/engine/engine.js"
 
 const engine = createEngine()
 await engine.call("configure", { overpassUrls: ["https://overpass-api.de/api/interpreter"] })
 
 const relation = await engine.call("query", { relationId: 4748655 })
-const members = Object.values(relation.ways).filter((way) => way.member)
-const route = await engine.call("calc_route", {
-    relationId: 4748655,
-    startWay: relation.startWay.id,
-    stopWay: relation.stopWay.id,
-    ways: Object.fromEntries(members.map((way) => [way.id, way])),
-    busStops: relation.busStops.filter((c) => c.platform?.member || c.stop?.member),
-    tags: relation.tags,
-})
+// to edit the route, change `member` on ways and stops here
+const route = await engine.call(
+    "calc_route",
+    buildCalcInput({
+        relationId: 4748655,
+        ways: relation.ways,
+        busStops: relation.busStops,
+        startWay: relation.startWay.id,
+        stopWay: relation.stopWay.id,
+        tags: relation.tags,
+    }),
+)
 console.log(route.warnings)
 const osmChange = await engine.call("download_osm_change", { relationId: 4748655, route })
 ```
@@ -99,10 +103,13 @@ Things to know:
 | Path | Contents |
 |---|---|
 | `index.html`, `config.js` | The page and its configuration |
-| `static/js/` | The page's scripts. `api.js`, `worker.js`, `auth.js`, `settings.js`, `drafts.js`, `storageKeys.js`, `history.js`, `edits.js`, `wayPieces.js`, `mapView.js` and `app.js` are new, and `map.js` is rewritten for MapLibre. Only `map.js` and `mapView.js` touch the map library: the first sets up the map, the second draws on it and handles clicks; the rest is the original frontend with server calls replaced |
+| `static/js/` | The page's scripts: what is on screen, and the editing state behind it. Only `map.js` and `mapView.js` touch the map library: the first sets up the map, the second draws on it and handles clicks |
+| `static/js/core/` | Page logic that needs no page, so it also runs (and is tested) under Node: undo history, drafts, carrying a selection over when ways are cut differently, which ways and stops to show, text for the page |
 | `static/js/engine/` | The engine. `engine.js` is the entry point |
 | `tests/` | Tests |
 | `tools/serve.mjs` | A static file server for development |
+| `tools/check.mjs` | Checks of the source that the tests cannot make (see [Tests](#tests)) |
+| `.github/workflows/ci.yml` | Runs the tests and the checks on GitHub for every push |
 
 The engine follows the structure of the original's Python code (commit `646f9d5`): `overpass.js`, `route.js`, `relationBuilder.js`, `warnings.js` and `stops.js` correspond to `overpass.py`, `cython_lib/route.py`, `relation_builder.py`, `route_warnings.py` and `bus_collection_builder.py`, and `engine.js` to `main.py`.
 
@@ -116,6 +123,7 @@ The engine differs from the original on purpose in three places:
 
 ```
 npm test                                  # everything below, under Node
+npm run check                             # syntax, imports and layering of every script
 node tests/browser_smoke.mjs              # the whole page in headless Chrome or Edge
 node tests/browser_smoke.mjs --postpass   # the same, downloading with Postpass
 ```
@@ -131,10 +139,18 @@ node tests/browser_smoke.mjs --postpass   # the same, downloading with Postpass
 | `test_ordering.mjs` | Merging download cells into boxes, and the order of things that are otherwise equal |
 | `test_history.mjs` | Undo and redo, also when ways are cut differently in between, and the draft that keeps them (page code) |
 | `test_way_pieces.mjs` | Carrying the selection over when ways are cut differently (page code) |
+| `test_calc_input.mjs` | Building the route calculation request from the loaded ways and stops |
+| `test_stop_members.mjs` | Which stops are on the route, and putting that back after a download (page code) |
+| `test_visibility.mjs` | Which ways and stops are shown on the map (page code) |
+| `test_page_text.mjs` | Text and HTML made from OpenStreetMap data, including hostile names (page code) |
 | `test_storage_keys.mjs` | Moving what the browser stored under the old name's keys to the new ones (page code) |
 | `test_parity.mjs` | Real routes with recorded traffic, compared with stored results. Skipped without the recordings |
 
-The browser smoke test talks to the real OpenStreetMap API and to the configured Overpass server.
+`npm run check` covers what the tests cannot reach. The tests only load the modules that run under Node, so the check parses every script, makes sure every import names a file and an export that exist, and holds the layers apart: `engine/` imports nothing outside itself, `core/` only itself and the engine, and both must load without a page.
+
+Both run on GitHub for every push and pull request, on Node 22 (the oldest version supported) and 24. There is nothing to install.
+
+The browser smoke test talks to the real OpenStreetMap API and to the configured Overpass server, so it is run by hand.
 
 ### Recorded routes
 

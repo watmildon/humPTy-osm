@@ -1,8 +1,8 @@
 import { openInOpenStreetMap, openPopup } from "./map.js"
 import { showEndpoints } from "./mapView.js"
 import { commit } from "./edits.js"
-import { endpointEntry } from "./history.js"
-import { findPiece } from "./wayPieces.js"
+import { endpointEntry } from "./core/history.js"
+import { findPiece } from "./core/wayPieces.js"
 import { requestCalcBusRoute } from "./waysRoute.js"
 
 let popup = null

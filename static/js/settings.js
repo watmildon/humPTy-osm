@@ -1,6 +1,6 @@
 import { config } from "../../config.js"
 import { call } from "./api.js"
-import { KEY_PREFIX } from "./storageKeys.js"
+import { KEY_PREFIX } from "./core/storageKeys.js"
 
 const STORAGE_KEY = `${KEY_PREFIX}overpassUrls`
 const SOURCE_STORAGE_KEY = `${KEY_PREFIX}downloadSource`

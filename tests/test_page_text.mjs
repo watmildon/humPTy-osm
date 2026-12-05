@@ -1,0 +1,95 @@
+// Text and HTML made from OpenStreetMap data (static/js/core/text.js, page
+// code). Names and tags are written by anyone, so they must never reach the
+// page as markup.
+import assert from "node:assert/strict"
+import { test } from "node:test"
+
+import { describeDataAge, escapeHtml, getBusCollectionName, styleStopName } from "../static/js/core/text.js"
+
+test("escapeHtml leaves no character that can start markup or end an attribute", () => {
+    assert.equal(escapeHtml(`<img src=x onerror="alert(1)">`), "&lt;img src=x onerror=&quot;alert(1)&quot;&gt;")
+    assert.equal(escapeHtml(`Fish & Chips 'n' "more"`), "Fish &amp; Chips &#39;n&#39; &quot;more&quot;")
+    assert.equal(escapeHtml("&lt;already&gt;"), "&amp;lt;already&amp;gt;", "what is escaped already is escaped again, not trusted")
+    assert.equal(escapeHtml(42), "42")
+    assert.equal(escapeHtml(null), "null")
+    assert.equal(escapeHtml("東京駅 → 晴海埠頭"), "東京駅 → 晴海埠頭")
+})
+
+const named = (platformName, stopName) => ({
+    platform: platformName === null ? null : { name: platformName },
+    stop: stopName === null ? null : { name: stopName },
+})
+
+test("a stop is named after the longer of its two names, the platform's on a tie", () => {
+    assert.equal(getBusCollectionName(named("Main St", "Main Street")), "Main Street")
+    assert.equal(getBusCollectionName(named("Main Street", "Main St")), "Main Street")
+    assert.equal(getBusCollectionName(named("Bay A", "Bay B")), "Bay A")
+    assert.equal(getBusCollectionName(named(null, "Only a stop")), "Only a stop")
+    assert.equal(getBusCollectionName(named("Only a platform", null)), "Only a platform")
+})
+
+test("a stop without a name says so, in markup of the page's own", () => {
+    assert.equal(getBusCollectionName(named("", "")), "<i>Unnamed</i>")
+    assert.equal(getBusCollectionName(named(null, null)), "<i>Unnamed</i>")
+})
+
+test("a hostile stop name comes out as text", () => {
+    const html = getBusCollectionName(named(`<script>alert("x")</script>`, null))
+    assert.equal(html, "&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;")
+    assert.ok(!html.includes("<"))
+
+    // a name that is the page's own placeholder is escaped like any other
+    assert.equal(getBusCollectionName(named("<i>Unnamed</i>", null)), "&lt;i&gt;Unnamed&lt;/i&gt;")
+})
+
+test("a stop number at the start or the end of a name is set in boxed digits", () => {
+    const digit = (d) => `<span class="digit digit-${d}">${d}</span>`
+
+    assert.equal(styleStopName("12 Main St"), `${digit(1)}${digit(2)} Main St`)
+    assert.equal(styleStopName("Main St 07"), `Main St ${digit(0)}${digit(7)}`)
+    assert.equal(styleStopName("3rd Ave & 5th"), `${digit(3)}rd Ave & 5th`, "digits at the start, even of an ordinal")
+    assert.equal(styleStopName("Route 66 Diner"), "Route 66 Diner", "digits in the middle are left alone")
+    assert.equal(styleStopName("Main St"), "Main St")
+    assert.equal(styleStopName("5 to 9"), `${digit(5)} to 9`, "only one of the two ends")
+})
+
+test("boxed digits do not undo the escaping of a name", () => {
+    // "&#39;" ends in a digit-free ";" and "7&lt;8" starts with a digit
+    assert.equal(styleStopName(getBusCollectionName(named("7<8", null))), `<span class="digit digit-7">7</span>&lt;8`)
+    assert.equal(styleStopName(getBusCollectionName(named("Joe's", null))), "Joe&#39;s")
+})
+
+const NOW = Date.parse("2026-12-04T12:00:00Z")
+const minutesAgo = (minutes) => new Date(NOW - minutes * 60000).toISOString()
+const age = (minutes, dataSource = "Overpass") => describeDataAge({ overpassTimestamp: minutesAgo(minutes), dataSource }, NOW)
+
+test("fresh data: its age, in minutes up to two hours and then in hours", () => {
+    assert.deepEqual(age(0), { text: "Overpass data: 0 min old", stale: false })
+    assert.deepEqual(age(2), { text: "Overpass data: 2 min old", stale: false })
+    assert.deepEqual(age(30), { text: "Overpass data: 30 min old", stale: false })
+})
+
+test("data more than 30 minutes behind is stale, and the text says what that means", () => {
+    assert.deepEqual(age(31), {
+        text: "The Overpass data is 31 min old. Recent map changes are missing, and uploading may undo or conflict with them.",
+        stale: true,
+    })
+    assert.equal(age(119).text.startsWith("The Overpass data is 119 min old."), true)
+    assert.equal(age(120).text.startsWith("The Overpass data is 2 hours old."), true)
+    assert.equal(age(60 * 49).text.startsWith("The Overpass data is 49 hours old."), true)
+})
+
+test("with Postpass only the index can be behind", () => {
+    assert.deepEqual(age(5, "Postpass"), { text: "Postpass index: 5 min old, objects downloaded live from OpenStreetMap", stale: false })
+    assert.deepEqual(age(90, "Postpass"), {
+        text: "The Postpass index is 90 min old. Roads and stops added since then are missing. Everything shown is current OpenStreetMap data.",
+        stale: true,
+    })
+})
+
+test("a timestamp in the future counts as now, and one that is missing or unreadable gives nothing", () => {
+    assert.deepEqual(age(-10), { text: "Overpass data: 0 min old", stale: false })
+    assert.equal(describeDataAge({ dataSource: "Overpass" }, NOW), null)
+    assert.equal(describeDataAge({ overpassTimestamp: "", dataSource: "Overpass" }, NOW), null)
+    assert.equal(describeDataAge({ overpassTimestamp: "not a date", dataSource: "Overpass" }, NOW), null)
+})

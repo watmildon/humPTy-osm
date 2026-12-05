@@ -2,7 +2,7 @@
 // undo stack (history.js), applied to the layers, and saved in the draft.
 import { applyStopMembers, busStopData, updateBusStopsVisibility } from "./busStopsLayer.js"
 import { downloadTrigger } from "./downloadTriggers.js"
-import { createHistory, isEmptyEntry, resolveEntry } from "./history.js"
+import { createHistory, isEmptyEntry, resolveEntry } from "./core/history.js"
 import { isAnyInView, moveToShow } from "./map.js"
 import { onUserEdit } from "./menu.js"
 import { setEndpoints, startWay, stopWay } from "./waysEndpoint.js"
