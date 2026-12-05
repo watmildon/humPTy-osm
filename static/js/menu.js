@@ -1,16 +1,14 @@
+// The panel over the map: loading a relation, the editor's notices and
+// warnings, the summary, and uploading. The state it shows is in the session.
 import { call, describeError, onEngineStatus } from "./api.js"
 import { getAccessToken, login, loginAvailable } from "./auth.js"
-import { busStopData, getStopMembers, processBusStopData } from "./busStopsLayer.js"
-import { downloadHistoryData, processRelationDownloadTriggers } from "./downloadTriggers.js"
 import { listDrafts, loadDraft, removeDraft, saveDraft } from "./core/drafts.js"
-import { editHistory } from "./edits.js"
-import { showOnMap } from "./map.js"
+import { waysEntry } from "./core/history.js"
 import { describeDataAge, escapeHtml, getBusCollectionName, styleStopName } from "./core/text.js"
+import { showOnMap } from "./map.js"
 import { showMessage } from "./messageBox.js"
+import { session } from "./session.js"
 import { createElementFromHTML } from "./utils.js"
-import { processRelationEndpointData, startWay, stopWay } from "./waysEndpoint.js"
-import { getWaysForDraft, processRelationWaysData, removeMembersList, waysData } from "./waysLayer.js"
-import { routeData } from "./waysRoute.js"
 
 const busAnimationElement = document.getElementById("bus-animation")
 const loadRelationForm = document.getElementById("load-relation-form")
@@ -34,16 +32,11 @@ const routeSummary = document.getElementById("route-summary")
 const submitUploadBtn = document.querySelector("#view-submit .btn-upload")
 const submitDownloadBtn = document.querySelector("#view-submit .btn-download")
 
-export let relationId = null
-export let relationTags = null
 let activeView = "load"
 
 // Unsaved changes (see drafts.js). Once the user changes something, every
 // change is saved as a draft until it is uploaded or discarded. There is one
 // draft: changing another relation replaces it.
-let edited = false
-let relationNameOrRef = ""
-let baseRelationVersion = null // the relation version the changes started from
 let draftSaveFailed = false
 
 // After logging in to upload, go straight back to the summary.
@@ -85,17 +78,17 @@ const loadRelation = (id, { restoreDraft }) => {
     )
         return
 
-    relationId = id
+    session.open(id)
     relationIdInput.value = `${id}`
     relationIdInput.disabled = true
     loadRelationBtn.classList.add("btn-secondary")
     loadRelationBtn.classList.add("is-loading")
     loadRelationBtn.innerHTML = busAnimationElement.innerHTML
 
-    for (const relationIdElement of relationIdElements) relationIdElement.innerText = `${relationId}`
+    for (const relationIdElement of relationIdElements) relationIdElement.innerText = `${id}`
 
     for (const relationUrlElement of relationUrlElements)
-        relationUrlElement.href = `https://www.openstreetmap.org/relation/${relationId}`
+        relationUrlElement.href = `https://www.openstreetmap.org/relation/${id}`
 
     // A draft is restored on fresh data: the same map cells are downloaded
     // again, and the saved decisions put back.
@@ -106,7 +99,7 @@ const loadRelation = (id, { restoreDraft }) => {
 
     call("query", request)
         .then((data) => {
-            processFetchRelationData(data, draft)
+            session.load(data, draft)
         })
         .catch((error) => {
             console.error(error)
@@ -124,28 +117,15 @@ const loadRelation = (id, { restoreDraft }) => {
 const formatSavedAt = (savedAt) =>
     new Date(savedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })
 
-// Called by the layers after each change the user makes.
-export const onUserEdit = () => {
-    edited = true
-    saveCurrentDraft()
-}
+// Every change the user makes is saved straight away.
+session.on("edit", () => saveCurrentDraft())
 
 const saveCurrentDraft = () => {
-    if (!edited || relationId === null || !waysData) return
-
-    const draft = {
-        relationId: relationId,
-        nameOrRef: relationNameOrRef,
-        relationVersion: baseRelationVersion,
-        downloadHistory: downloadHistoryData,
-        ...getWaysForDraft(),
-        stops: getStopMembers(),
-        startWay: startWay?.id ?? null,
-        stopWay: stopWay?.id ?? null,
-    }
+    const content = session.toDraft()
+    if (!content) return
 
     // when there is no room for the undo history, the changes go without it
-    const saved = saveDraft({ ...draft, history: editHistory.save() }) || saveDraft(draft)
+    const saved = saveDraft({ ...content.draft, history: content.history }) || saveDraft(content.draft)
 
     if (!saved && !draftSaveFailed)
         showDraftNotice(
@@ -243,36 +223,17 @@ onEngineStatus((status) => {
     engineStatus.classList.toggle("text-danger", status.stage === "failed")
 })
 
-// With a draft, its changes replace the membership in data.
-export const processFetchRelationData = (data, draft = null) => {
-    if (draft) {
-        edited = true
-        baseRelationVersion = draft.relationVersion ?? null
-        editHistory.load(draft.history)
-    } else if (!edited) baseRelationVersion = data.relationVersion ?? null
-
-    // loaded as on OpenStreetMap: nothing to undo (a reload or a download of
-    // more map keeps the changes, and what can be undone)
-    if (!draft && !data.fetchMerge) editHistory.clear()
-
-    relationNameOrRef = data.nameOrRef ?? ""
+// A query result was taken in by the session (with a draft, when one was restored).
+session.on("load", ({ data, draft }) => {
     processRelationTags(data)
     processDataAge(data)
     switchView("edit")
-
-    // order is important here
-    processRelationEndpointData(data, draft)
-    processRelationWaysData(data, draft)
-
-    // order is not important here
-    processRelationDownloadTriggers(data)
-    processBusStopData(data, draft?.stops)
 
     if (draft) showRestoredNotice(draft, data.relationVersion)
 
     // the download history may have grown
     saveCurrentDraft()
-}
+})
 
 // How old the downloaded data is, with a warning when the server is behind
 // (see describeDataAge).
@@ -291,9 +252,7 @@ const processDataAge = (data) => {
     editDataAge.classList.toggle("text-muted", !age.stale)
 }
 
-export const processRelationTags = (data) => {
-    relationTags = data.tags
-
+const processRelationTags = (data) => {
     const dummyDiv = document.createElement("div")
 
     if (data.nameOrRef) dummyDiv.appendChild(createElementFromHTML(`<tr><td colspan="2">${escapeHtml(data.nameOrRef)}</td></tr>`))
@@ -311,7 +270,13 @@ export const processRelationTags = (data) => {
     editTags.innerHTML = dummyDiv.innerHTML
 }
 
-export const processRouteWarnings = (data) => {
+// Takes ways off the route, except its first and last way.
+const removeMembersList = (wayIds) => {
+    const pieces = wayIds.filter((wayId) => wayId !== session.startWay.id && wayId !== session.stopWay.id).map((wayId) => session.ways[wayId])
+    session.commit(waysEntry(pieces.length === 1 ? "Deselect unused way" : `Deselect ${pieces.length} unused ways`, pieces, false))
+}
+
+const processRouteWarnings = (data) => {
     if (activeView === "submit") switchView("edit")
 
     editSubmitBtn.classList.add("d-none")
@@ -342,7 +307,7 @@ export const processRouteWarnings = (data) => {
             child.querySelector("button.primary").onclick = () => {
                 // show me
                 const wayId = warning.extra[0]
-                const way = waysData[wayId]
+                const way = session.ways[wayId]
                 showOnMap(way.midpoint, 19)
             }
 
@@ -364,7 +329,7 @@ export const processRouteWarnings = (data) => {
             child.querySelector("button.primary").onclick = () => {
                 // show me
                 const stopId = warning.extra[0]
-                const stop = busStopData.find(
+                const stop = session.stops.find(
                     (c) => (c.platform && c.platform.id === stopId) || (c.stop && c.stop.id === stopId),
                 )
 
@@ -397,15 +362,8 @@ export const processRouteWarnings = (data) => {
 const unload = () => {
     switchView("load")
 
-    processRelationEndpointData(null)
-    processRelationWaysData(null)
-    processRelationDownloadTriggers(null)
-    processBusStopData(null)
+    session.clear()
 
-    relationId = null
-    edited = false
-    editHistory.clear()
-    baseRelationVersion = null
     draftSaveFailed = false
     hideDraftNotice()
     renderDraftsList()
@@ -416,10 +374,10 @@ editBackBtn.onclick = unload
 // Drops the changes and loads the relation again, as it is on OpenStreetMap
 // now, with freshly downloaded map data.
 const startOver = () => {
-    if (relationId === null) return
-    if (edited && !confirm("Discard your changes to this relation and load it as it is on OpenStreetMap?")) return
+    if (session.relationId === null) return
+    if (session.edited && !confirm("Discard your changes to this relation and load it as it is on OpenStreetMap?")) return
 
-    const id = relationId
+    const id = session.relationId
     removeDraft(id)
     unload()
     loadRelation(id, { restoreDraft: false })
@@ -437,17 +395,17 @@ editRefreshBtn.onclick = () => {
     const defaultInnerText = editRefreshBtn.innerText
     editRefreshBtn.innerText = "Refreshing..."
 
-    const refreshRelationId = relationId
+    const refreshRelationId = session.relationId
 
     call("query", {
-        relationId: relationId,
-        downloadHistory: downloadHistoryData,
+        relationId: refreshRelationId,
+        downloadHistory: session.downloadHistory,
         downloadTargets: [],
         reload: true,
     })
         .then((data) => {
             // ignore the answer if the relation was closed in the meantime
-            if (relationId === refreshRelationId) processFetchRelationData(data)
+            if (session.relationId === refreshRelationId) session.load(data)
         })
         .catch((error) => {
             console.error(error)
@@ -463,11 +421,11 @@ editSubmitBtn.onclick = () => {
     switchView("submit")
 }
 
-export const processRouteStops = (data) => {
+const processRouteStops = (data) => {
     routeSummary.innerHTML = ""
 
     // the vehicle of the route, as on the map pins
-    const vehicle = relationTags?.[relationTags.type]
+    const vehicle = session.tags?.[session.tags.type]
     const stopKind = ["trolleybus", "tram"].includes(vehicle) ? vehicle : "bus"
 
     for (const collection of data.busStops) {
@@ -520,14 +478,27 @@ sumitBackBtn.onclick = () => {
     switchView("edit")
 }
 
+// A route was calculated, or could not be. (No route and no error: there was
+// nothing to calculate from, and the panel stays as it is.)
+session.on("route", ({ route, error }) => {
+    if (error)
+        processRouteWarnings({
+            warnings: [{ severity: 1, message: `Route calculation failed: ${describeError(error)}`, extra: [] }],
+        })
+    else if (route) {
+        processRouteWarnings(route)
+        processRouteStops(route)
+    }
+})
+
 // Logging in leaves the page. Any changes are already saved as a draft; come
 // back to the open relation, restore them and, with toSummary, return to the
 // summary to upload.
 export const loginAndReturn = ({ toSummary = false } = {}) => {
-    if (relationId !== null) {
+    if (session.relationId !== null) {
         saveCurrentDraft()
         const url = new URL(window.location.href)
-        url.searchParams.set("relation", relationId)
+        url.searchParams.set("relation", session.relationId)
         url.searchParams.set("load", "1")
         if (toSummary) url.searchParams.set("upload", "1")
         window.history.replaceState(null, "", url)
@@ -560,10 +531,12 @@ submitUploadBtn.onclick = () => {
 
     submitUploadBtn.disabled = true
 
+    const uploadRelationId = session.relationId
+
     call("upload_osm", {
-        relationId: relationId,
-        route: routeData,
-        tags: relationTags,
+        relationId: uploadRelationId,
+        route: session.route,
+        tags: session.tags,
         accessToken: getAccessToken(),
     })
         .then((data) => {
@@ -578,7 +551,7 @@ submitUploadBtn.onclick = () => {
                 "Upload successful",
                 `The changeset <a href="https://www.openstreetmap.org/changeset/${changesetId}" target="_blank">${changesetId}</a> has been uploaded.<br><br><i>Something broke? Use <a href="https://revert.monicz.dev/?changesets=${changesetId}" target="_blank">this tool</a> to revert it.</i>`,
             )
-            removeDraft(relationId)
+            removeDraft(uploadRelationId)
             unload()
         })
         .catch((error) => {
@@ -593,15 +566,17 @@ submitUploadBtn.onclick = () => {
 submitDownloadBtn.onclick = () => {
     submitDownloadBtn.disabled = true
 
+    const downloadRelationId = session.relationId
+
     call("download_osm_change", {
-        relationId: relationId,
-        route: routeData,
-        tags: relationTags,
+        relationId: downloadRelationId,
+        route: session.route,
+        tags: session.tags,
     })
         .then((osmChange) => {
             const a = document.createElement("a")
             a.href = URL.createObjectURL(new Blob([osmChange], { type: "text/xml; charset=utf-8" }))
-            a.download = `humpty_${relationId}_${new Date().toISOString().replace(/:/g, "_")}.osc`
+            a.download = `humpty_${downloadRelationId}_${new Date().toISOString().replace(/:/g, "_")}.osc`
             a.click()
             URL.revokeObjectURL(a.href)
         })

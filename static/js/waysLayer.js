@@ -1,88 +1,42 @@
-import { updateBusStopsVisibility } from "./busStopsLayer.js"
-import { commit } from "./edits.js"
+// The ways on the map: draws those of the session, and turns clicks on them
+// into changes.
 import { waysEntry } from "./core/history.js"
-import { memberSegmentBoxes, visibleWayIds } from "./core/visibility.js"
+import { visibleWayIds } from "./core/visibility.js"
 import { fitToBounds } from "./map.js"
 import { setMapHandlers, showWays } from "./mapView.js"
-import { carryOverMembership, piecesForDraft, piecesFromDraft } from "./core/wayPieces.js"
-import { showContextMenu, startWay, stopWay } from "./waysEndpoint.js"
-import { requestCalcBusRoute } from "./waysRoute.js"
-
-export let waysData = null
-export let waysRBush = null
-
-// What a draft keeps of the ways: { ways, nodes } (see wayPieces.js).
-export const getWaysForDraft = () => piecesForDraft(waysData, [startWay?.id, stopWay?.id])
-
-// A draft ({ ways, nodes } from getWaysForDraft) replaces the membership in
-// fetchData, as when restoring it. A merge keeps the membership of the loaded
-// ways. Either way it is carried over by position, as the pieces may be cut
-// differently in fetchData.
-export function processRelationWaysData(fetchData, draft = null) {
-    if (fetchData) {
-        if (draft || fetchData.fetchMerge) {
-            const previous = draft ? piecesFromDraft(draft) : Object.values(waysData ?? {})
-            waysData = fetchData.ways
-            carryOverMembership(previous, waysData)
-        } else {
-            waysData = fetchData.ways
-        }
-    } else waysData = null
-
-    onWaysDataChanged()
-
-    if (waysData && (draft || !fetchData.fetchMerge)) {
-        fitToBounds(fetchData.bounds)
-    }
-}
-
-// A spatial index of the surroundings of the route (see visibility.js).
-function createWaysRBush() {
-    if (!waysData) return null
-
-    const tree = rbush()
-    tree.load(memberSegmentBoxes(waysData))
-    return tree
-}
-
-function refreshWays() {
-    waysRBush = createWaysRBush()
-
-    updateWaysVisibility()
-    updateBusStopsVisibility()
-}
-
-function onWaysDataChanged() {
-    refreshWays()
-    requestCalcBusRoute()
-}
-
-// Sets the membership of ways ([[id, member]]) and redraws. The route is not
-// recalculated; see edits.js, which calls this for every change by the user.
-export const applyWayMembers = (changes) => {
-    for (const [wayId, member] of changes) waysData[wayId].member = member
-
-    refreshWays()
-}
+import { session } from "./session.js"
+import { showContextMenu } from "./waysEndpoint.js"
 
 // Shown are the members of the route and the ways connected to them.
-function updateWaysVisibility() {
-    showWays(waysData ? visibleWayIds(waysData).map((wayId) => waysData[wayId]) : [])
+const draw = () => {
+    const ways = session.ways
+    showWays(ways ? visibleWayIds(ways).map((wayId) => ways[wayId]) : [])
 }
+
+session.on("load", ({ data, merge }) => {
+    draw()
+
+    // a relation that was just opened is brought into view
+    if (session.ways && !merge) fitToBounds(data.bounds)
+})
+
+session.on("clear", draw)
+
+session.on("edit", ({ changes }) => {
+    if (changes.ways.length > 0) draw()
+})
 
 setMapHandlers({
     wayClick: (wayId) => {
-        const way = waysData?.[wayId]
-        if (!way || way.id === startWay.id || way.id === stopWay.id) return
+        const way = session.ways?.[wayId]
 
-        commit(waysEntry(way.member ? "Remove way" : "Add way", [way], !way.member))
+        // the first and the last way stay on the route
+        if (!way || way.id === session.startWay?.id || way.id === session.stopWay?.id) return
+
+        session.commit(waysEntry(way.member ? "Remove way" : "Add way", [way], !way.member))
     },
     wayContextMenu: (wayId, latLng) => {
-        if (waysData?.[wayId]) showContextMenu(latLng, waysData[wayId])
+        const way = session.ways?.[wayId]
+        if (way) showContextMenu(latLng, way)
     },
 })
-
-export const removeMembersList = (wayIds) => {
-    const pieces = wayIds.filter((wayId) => wayId !== startWay.id && wayId !== stopWay.id).map((wayId) => waysData[wayId])
-    commit(waysEntry(pieces.length === 1 ? "Deselect unused way" : `Deselect ${pieces.length} unused ways`, pieces, false))
-}

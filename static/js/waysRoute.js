@@ -1,30 +1,7 @@
-import { call, describeError } from "./api.js"
-import { clearAntPath, processRouteAntPath } from "./antPathLayer.js"
-import { busStopData } from "./busStopsLayer.js"
+// Calculates the route again whenever the session changes.
+import { call } from "./api.js"
 import { buildCalcInput } from "./engine/calcInput.js"
-import { processRouteStops, processRouteWarnings, relationId, relationTags } from "./menu.js"
-import { startWay, stopWay } from "./waysEndpoint.js"
-import { waysData } from "./waysLayer.js"
-
-export let routeData = null
-
-export function requestCalcBusRoute() {
-    if (!startWay || !stopWay || !waysData || !busStopData) {
-        clearAntPath()
-        return
-    }
-
-    calcBusRoute(
-        buildCalcInput({
-            relationId: relationId,
-            ways: waysData,
-            busStops: busStopData,
-            startWay: startWay.id,
-            stopWay: stopWay.id,
-            tags: relationTags,
-        }),
-    )
-}
+import { session } from "./session.js"
 
 // Only one calculation runs at a time. While one is running, the most recent
 // request waits; older waiting requests are dropped.
@@ -35,42 +12,46 @@ const processQueue = async () => {
     if (!scheduledInput || awaitingResponse) return
 
     // the relation open when the calculation starts, not when it was asked for
-    const requestRelationId = relationId
+    const requestRelationId = session.relationId
     const input = { ...scheduledInput, relationId: requestRelationId }
     scheduledInput = null
     awaitingResponse = true
 
     try {
-        const data = await call("calc_route", input)
+        const route = await call("calc_route", input)
 
         // ignore the answer if the relation was closed or changed in the meantime
-        if (relationId === requestRelationId) {
-            processRouteData(data)
-            processRouteAntPath(data)
-            processRouteWarnings(data)
-            processRouteStops(data)
-        }
+        if (session.relationId === requestRelationId) session.setRoute(route)
     } catch (error) {
         console.error(error)
 
-        if (relationId === requestRelationId) {
-            processRouteData(null)
-            clearAntPath()
-            processRouteWarnings({
-                warnings: [{ severity: 1, message: `Route calculation failed: ${describeError(error)}`, extra: [] }],
-            })
-        }
+        if (session.relationId === requestRelationId) session.setRoute(null, error)
     } finally {
         awaitingResponse = false
         processQueue()
     }
 }
 
-const calcBusRoute = (input) => {
-    scheduledInput = input
+const requestCalcBusRoute = () => {
+    const { startWay, stopWay, ways, stops } = session
+
+    // nothing to calculate from
+    if (!startWay || !stopWay || !ways || !stops) {
+        session.setRoute(null)
+        return
+    }
+
+    scheduledInput = buildCalcInput({
+        relationId: session.relationId,
+        ways: ways,
+        busStops: stops,
+        startWay: startWay.id,
+        stopWay: stopWay.id,
+        tags: session.tags,
+    })
     processQueue()
 }
 
-function processRouteData(route) {
-    routeData = route
-}
+session.on("load", requestCalcBusRoute)
+session.on("edit", requestCalcBusRoute)
+session.on("clear", requestCalcBusRoute)

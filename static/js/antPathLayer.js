@@ -1,10 +1,5 @@
 // The calculated route, drawn over the ways.
 import { showRoute } from "./mapView.js"
+import { session } from "./session.js"
 
-export function clearAntPath() {
-    showRoute(null)
-}
-
-export function processRouteAntPath(route) {
-    showRoute(route.latLngs)
-}
+session.on("route", ({ route }) => showRoute(route ? route.latLngs : null))

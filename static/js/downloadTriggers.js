@@ -1,9 +1,8 @@
+// Downloads more map around the ways the user adds to the route.
 import { call } from "./api.js"
 import { hideDownloadBar, showDownloadBar } from "./map.js"
-import { processFetchRelationData, relationId } from "./menu.js"
+import { session } from "./session.js"
 
-export let downloadHistoryData = null
-export let downloadTriggersData = null
 let scheduledCells = []
 let downloadingCells = []
 
@@ -15,30 +14,29 @@ const minRetryInterval = 1000
 const maxRetryInterval = 30000
 let retryInterval = minRetryInterval
 
-export function processRelationDownloadTriggers(fetchData) {
-    if (fetchData) {
-        downloadHistoryData = fetchData.downloadHistory
-        downloadTriggersData = fetchData.downloadTriggers
+const forgetDownloads = () => {
+    generation++
 
-        if (!fetchData.fetchMerge) {
-            generation++
-
-            scheduledCells = []
-            downloadingCells = []
-        }
-    } else {
-        generation++
-
-        downloadHistoryData = null
-        downloadTriggersData = null
-        scheduledCells = []
-        downloadingCells = []
-    }
+    scheduledCells = []
+    downloadingCells = []
 }
 
-export const downloadTrigger = (id) => {
-    if (downloadTriggersData?.[id]) {
-        const newScheduledCells = downloadTriggersData[id].filter((cell) => !downloadingCells.includes(cell))
+// a relation loaded as it is on OpenStreetMap starts afresh
+session.on("load", ({ data }) => {
+    if (!data.fetchMerge) forgetDownloads()
+})
+
+session.on("clear", forgetDownloads)
+
+// the surroundings of added ways may have to be downloaded
+session.on("edit", ({ changes }) => {
+    for (const [id, member] of changes.ways) if (member) downloadTrigger(id)
+})
+
+const downloadTrigger = (id) => {
+    const triggers = session.downloadTriggers
+    if (triggers?.[id]) {
+        const newScheduledCells = triggers[id].filter((cell) => !downloadingCells.includes(cell))
         if (newScheduledCells.length > 0) {
             scheduledCells = scheduledCells.concat(newScheduledCells)
             processDownloadTriggers()
@@ -46,7 +44,7 @@ export const downloadTrigger = (id) => {
     }
 }
 
-export const processDownloadTriggers = async (_retrying = false) => {
+const processDownloadTriggers = async (_retrying = false) => {
     if (_retrying) {
         if (downloadingCells.length === 0) return
     } else {
@@ -61,8 +59,8 @@ export const processDownloadTriggers = async (_retrying = false) => {
     const requestGeneration = generation
 
     call("query", {
-        relationId: relationId,
-        downloadHistory: downloadHistoryData,
+        relationId: session.relationId,
+        downloadHistory: session.downloadHistory,
         downloadTargets: downloadingCells,
     })
         .then((data) => {
@@ -72,7 +70,7 @@ export const processDownloadTriggers = async (_retrying = false) => {
             }
 
             retryInterval = minRetryInterval
-            processFetchRelationData(data)
+            session.load(data)
 
             downloadingCells = []
 

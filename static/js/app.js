@@ -11,6 +11,16 @@ const loginError = await completeLogin()
 
 applySettings().catch((error) => console.error(error))
 
+// The parts of the editor. Each listens to the session (session.js) and none
+// imports another, so they are all loaded here. They come after the login is
+// finished because the map, too, reads the address when it loads.
+await import("./waysLayer.js")
+await import("./busStopsLayer.js")
+await import("./waysEndpoint.js")
+await import("./antPathLayer.js")
+await import("./waysRoute.js")
+await import("./downloadTriggers.js")
+await import("./edits.js")
 const { loginAndReturn, updateUploadButton } = await import("./menu.js")
 
 if (loginError) showMessage("danger", "Sign-in failed", escapeHtml(loginError))

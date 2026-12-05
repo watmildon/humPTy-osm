@@ -9,8 +9,7 @@
 //    that file exports.
 // 3. The layers hold: the engine imports nothing outside itself, core imports
 //    only core and the engine, and every module of both loads under Node.
-// 4. No import cycles in the engine and core. Cycles between page modules are
-//    listed but do not fail the check yet.
+// 4. No import cycles.
 import { spawnSync } from "node:child_process"
 import { existsSync, readFileSync, readdirSync } from "node:fs"
 import { dirname, join, relative, resolve } from "node:path"
@@ -156,16 +155,10 @@ const cycles = []
     for (const node of edges.keys()) if (!index.has(node)) visit(node)
 }
 
-const notes = []
-for (const cycle of cycles) {
-    const names = cycle.map(rel).join(", ")
-    if (cycle.some((path) => layerOf(path) !== "page")) problems.push(`import cycle: ${names}`)
-    else notes.push(`import cycle between page modules (known, being removed): ${names}`)
-}
+for (const cycle of cycles) problems.push(`import cycle: ${cycle.map(rel).join(", ")}`)
 
 // --- result ---
 
-for (const note of notes) console.log(`note: ${note}`)
 for (const message of problems) console.error(`problem: ${message}`)
 console.log(`${pageModules.length + otherScripts.length} scripts checked, ${problems.length} problem(s)`)
 process.exit(problems.length === 0 ? 0 : 1)

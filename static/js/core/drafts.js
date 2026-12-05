@@ -16,7 +16,7 @@
 //   ways: { "123": true, ... },      // membership of every loaded way
 //   nodes: { "123": [1, 2, 3], ... },  // nodes of the pieces of ways in use (see wayPieces.js);
 //                                    // absent in drafts saved before it was added
-//   stops: ["node,456", ...],        // member stops, keyed as in busStopsLayer.js
+//   stops: ["node,456", ...],        // member stops, by key (see stops.js)
 //   startWay: "123", stopWay: "789",
 //   history: { undo: [...], redo: [...] },  // what can be undone (see history.js); may be absent
 // }

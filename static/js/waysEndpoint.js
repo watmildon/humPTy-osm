@@ -1,79 +1,29 @@
+// The start and the end of the route on the map, and the menu on a way that
+// moves them.
+import { endpointEntry } from "./core/history.js"
 import { openInOpenStreetMap, openPopup } from "./map.js"
 import { showEndpoints } from "./mapView.js"
-import { commit } from "./edits.js"
-import { endpointEntry } from "./core/history.js"
-import { findPiece } from "./core/wayPieces.js"
-import { requestCalcBusRoute } from "./waysRoute.js"
+import { session } from "./session.js"
 
 let popup = null
 
-export let startWay = null
-export let stopWay = null
+const draw = () => showEndpoints(session.startWay?.midpoint, session.stopWay?.midpoint)
 
-// saved (a draft: { startWay, stopWay } way ids, and nodes) replaces the
-// endpoints in fetchData; a saved way that cannot be found is replaced too.
-// The pieces may be cut differently in fetchData, so an endpoint whose piece
-// is gone moves to the new piece covering most of it (see wayPieces.js).
-export function processRelationEndpointData(fetchData, saved = null) {
-    if (fetchData) {
-        if (saved) {
-            clearPopup()
-            const savedPiece = (id) => (id ? findPiece({ id, nodes: saved.nodes?.[id] }, fetchData.ways) : null)
-            setStartMarker(savedPiece(saved.startWay) ?? fetchData.startWay)
-            setStopMarker(savedPiece(saved.stopWay) ?? fetchData.stopWay)
-        } else if (fetchData.fetchMerge) {
-            if (startWay && !fetchData.ways[startWay.id]) {
-                setStartMarker(findPiece(startWay, fetchData.ways))
-                clearPopup()
-            }
+session.on("load", ({ endpointsMoved }) => {
+    if (endpointsMoved) clearPopup()
+    draw()
+})
 
-            if (stopWay && !fetchData.ways[stopWay.id]) {
-                setStopMarker(findPiece(stopWay, fetchData.ways))
-                clearPopup()
-            }
-        } else {
-            setStartMarker(fetchData.startWay)
-            setStopMarker(fetchData.stopWay)
-        }
-    } else {
-        setStartMarker(null)
-        setStopMarker(null)
-        clearPopup()
-    }
-}
+session.on("clear", () => {
+    clearPopup()
+    draw()
+})
 
-function onEndpointDataChanged() {
-    requestCalcBusRoute()
-}
-
-// Moves the start and the end of the route (each only when given). The route
-// is not recalculated; see edits.js, which calls this for every change by the
-// user.
-export const setEndpoints = ({ start, stop }) => {
-    if (start) placeStartMarker(start)
-    if (stop) placeStopMarker(stop)
-    if (start || stop) clearPopup()
-}
-
-function setStartMarker(way) {
-    placeStartMarker(way)
-    onEndpointDataChanged()
-}
-
-function setStopMarker(way) {
-    placeStopMarker(way)
-    onEndpointDataChanged()
-}
-
-function placeStartMarker(way) {
-    startWay = way
-    showEndpoints(startWay?.midpoint, stopWay?.midpoint)
-}
-
-function placeStopMarker(way) {
-    stopWay = way
-    showEndpoints(startWay?.midpoint, stopWay?.midpoint)
-}
+session.on("edit", ({ changes }) => {
+    if (!changes.start && !changes.stop) return
+    clearPopup()
+    draw()
+})
 
 function clearPopup() {
     if (popup) {
@@ -111,12 +61,12 @@ export function showContextMenu(latLng, way) {
 
     setStartButton.onclick = () => {
         clearPopup()
-        commit(endpointEntry("Set start", "start", startWay, way))
+        session.commit(endpointEntry("Set start", "start", session.startWay, way))
     }
 
     setStopButton.onclick = () => {
         clearPopup()
-        commit(endpointEntry("Set end", "stop", stopWay, way))
+        session.commit(endpointEntry("Set end", "stop", session.stopWay, way))
     }
 
     openOsmButton.onclick = () => {

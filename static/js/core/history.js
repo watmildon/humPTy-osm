@@ -1,6 +1,6 @@
 // Undo and redo for the editor: a stack of the changes the user made, and what
 // each of them means for the data that is loaded now. Nothing here touches the
-// page; edits.js applies the result.
+// page; session.js applies the result.
 //
 // An entry holds, for everything the change touched, its value before and after:
 //
