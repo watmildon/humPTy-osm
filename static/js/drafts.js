@@ -21,7 +21,9 @@
 //   history: { undo: [...], redo: [...] },  // what can be undone (see history.js); may be absent
 // }
 
-const KEY_PREFIX = "relatify.draft."
+import { KEY_PREFIX as SITE_KEY_PREFIX } from "./storageKeys.js"
+
+const KEY_PREFIX = `${SITE_KEY_PREFIX}draft.`
 const FORMAT = 1
 
 const keyFor = (relationId) => `${KEY_PREFIX}${relationId}`

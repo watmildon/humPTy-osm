@@ -166,6 +166,28 @@
   border-bottom: 1px solid #ccc;
 }
 
+/* the icon buttons at the right of the navbar */
+.navbar .navbar-nav .nav-icon {
+  padding: .25rem .5rem;
+  font-size: 1.3rem;
+  line-height: 1;
+}
+
+/* the profile picture that opens the account menu */
+.navbar .user-toggle {
+  padding: 2px 6px;
+  font-size: 1.3rem;
+  line-height: 1;
+}
+
+.navbar .user-toggle img {
+  display: block;
+}
+
+.navbar .dropdown-menu {
+  z-index: 1100; /* above the panel over the map */
+}
+
 .navbar-brand-sub {
   font-size: 0.7em;
   color: #333;
@@ -174,10 +196,6 @@
 .repo-stars {
   position: relative;
   top: -1px;
-}
-
-#licenses-modal tbody pre {
-  margin-bottom: 0;
 }
 
 .route-summary-item {
@@ -411,6 +429,22 @@
 .ph-warning {
   -webkit-mask-image: url("../img/icons/exclamation_point.svg");
   mask-image: url("../img/icons/exclamation_point.svg");
+}
+
+/* these two are not from Pinhead: see the comments in the files */
+.ph-gear {
+  -webkit-mask-image: url("../img/icons/gear.svg");
+  mask-image: url("../img/icons/gear.svg");
+}
+
+.ph-github {
+  -webkit-mask-image: url("../img/brands/github.svg");
+  mask-image: url("../img/brands/github.svg");
+}
+
+.ph-person {
+  -webkit-mask-image: url("../img/icons/person.svg");
+  mask-image: url("../img/icons/person.svg");
 }
 
 .ph-x {

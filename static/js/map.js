@@ -60,6 +60,17 @@ export const map = new maplibregl.Map({
     center: [defaultLng, defaultLat],
     zoom: defaultZoom - OSM_ZOOM_OFFSET,
     maxZoom: MAX_TILE_ZOOM + 2 - OSM_ZOOM_OFFSET,
+    // The credits at the bottom right: the map library (the control's own
+    // default, which giving a list replaces) and the icons, next to the map
+    // data credit of the sources above. The control shows them shortest HTML
+    // first, whatever the order here.
+    attributionControl: {
+        compact: true,
+        customAttribution: [
+            '<a href="https://maplibre.org/" target="_blank" rel="noopener">MapLibre</a>',
+            '<a href="https://pinhead.ink/" target="_blank" rel="noopener">Pinhead</a>',
+        ],
+    },
     // a flat map with north up, as before
     dragRotate: false,
     pitchWithRotate: false,

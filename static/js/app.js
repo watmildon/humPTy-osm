@@ -13,7 +13,7 @@ applySettings().catch((error) => console.error(error))
 
 const { loginAndReturn, updateUploadButton } = await import("./menu.js")
 
-if (loginError) showMessage("danger", "Login failed", escapeHtml(loginError))
+if (loginError) showMessage("danger", "Sign-in failed", escapeHtml(loginError))
 
 // links to the source code of this deployment
 for (const item of document.querySelectorAll("[data-repository-link]")) {
@@ -24,47 +24,87 @@ for (const item of document.querySelectorAll("[data-repository-link]")) {
 
 const userBox = document.getElementById("user-box")
 
+// Logged out: a "Sign In" button. Logged in: the profile picture, which opens a
+// menu with the name, a link to the OpenStreetMap profile, and "Sign Out".
 const renderUser = (user) => {
     userBox.innerHTML = ""
+    userBox.classList.toggle("dropdown", Boolean(user))
 
     if (!user) {
         if (!loginAvailable()) return
 
         const button = document.createElement("button")
-        button.className = "btn btn-sm btn-light"
-        button.innerText = "Login with OpenStreetMap"
+        button.className = "btn btn-sm btn-light text-nowrap"
+        button.append("Sign In")
+        const rest = document.createElement("span")
+        rest.className = "d-none d-sm-inline"
+        rest.innerText = " with OpenStreetMap"
+        button.appendChild(rest)
         button.onclick = () => loginAndReturn()
         userBox.appendChild(button)
         return
     }
 
+    const toggle = document.createElement("button")
+    toggle.type = "button"
+    toggle.className = "btn btn-sm btn-light dropdown-toggle user-toggle d-inline-flex align-items-center"
+    toggle.dataset.bsToggle = "dropdown"
+    toggle.setAttribute("aria-expanded", "false")
+    toggle.title = user.display_name
+    toggle.setAttribute("aria-label", `Account: ${user.display_name}`)
+
+    // the picture, or a person symbol when there is none or it does not load
+    const placeholder = () => {
+        const icon = document.createElement("span")
+        icon.className = "ph ph-person"
+        return icon
+    }
     if (user.img?.href) {
         const img = document.createElement("img")
-        img.className = "me-1 rounded"
+        img.className = "rounded"
         img.src = user.img.href
         img.width = 28
         img.height = 28
-        img.alt = "Profile picture"
-        userBox.appendChild(img)
+        img.alt = ""
+        img.onerror = () => img.replaceWith(placeholder())
+        toggle.appendChild(img)
+    } else toggle.appendChild(placeholder())
+    userBox.appendChild(toggle)
+
+    const menu = document.createElement("ul")
+    menu.className = "dropdown-menu dropdown-menu-end"
+
+    const item = (child) => {
+        const li = document.createElement("li")
+        li.appendChild(child)
+        menu.appendChild(li)
     }
 
-    const name = document.createElement("a")
-    name.className = "me-2 link-dark link-offset-1 link-underline-opacity-0 link-underline-opacity-50-hover"
-    name.href = `https://www.openstreetmap.org/user/${encodeURIComponent(user.display_name)}`
-    name.target = "_blank"
-    name.rel = "noopener"
+    const name = document.createElement("h6")
+    name.className = "dropdown-header"
     name.innerText = user.display_name
-    userBox.appendChild(name)
+    item(name)
 
-    const button = document.createElement("button")
-    button.className = "btn btn-sm btn-light"
-    button.innerText = "Logout"
-    button.onclick = () => {
+    const profile = document.createElement("a")
+    profile.className = "dropdown-item"
+    profile.href = `https://www.openstreetmap.org/user/${encodeURIComponent(user.display_name)}`
+    profile.target = "_blank"
+    profile.rel = "noopener"
+    profile.innerText = "OSM Profile"
+    item(profile)
+
+    const signOut = document.createElement("button")
+    signOut.type = "button"
+    signOut.className = "dropdown-item"
+    signOut.innerText = "Sign Out"
+    signOut.onclick = () => {
         logout()
         renderUser(null)
         updateUploadButton()
     }
-    userBox.appendChild(button)
+    item(signOut)
+
+    userBox.appendChild(menu)
 }
 
 renderUser(await fetchUser())

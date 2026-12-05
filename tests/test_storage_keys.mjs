@@ -1,0 +1,72 @@
+// Browser storage keys after the rename: values kept under the old
+// "relatify." names are moved to "humpty." names (page code).
+import assert from "node:assert/strict"
+import { test } from "node:test"
+
+// a Storage backed by a Map
+const fakeStorage = (entries = {}) => {
+    const map = new Map(Object.entries(entries))
+    return {
+        map,
+        get length() {
+            return map.size
+        },
+        key: (i) => [...map.keys()][i] ?? null,
+        getItem: (key) => (map.has(key) ? map.get(key) : null),
+        setItem: (key, value) => void map.set(key, String(value)),
+        removeItem: (key) => void map.delete(key),
+    }
+}
+
+// Loading the module moves what is in the global storages.
+const local = fakeStorage({ "relatify.osmAccessToken": "token", baseLayer: "OpenStreetMap" })
+const session = fakeStorage({ "relatify.oauthPending": "{}" })
+globalThis.localStorage = local
+globalThis.sessionStorage = session
+const { KEY_PREFIX, moveOldKeys } = await import("../static/js/storageKeys.js")
+
+test("loading the module moves the old keys of both storages", () => {
+    assert.equal(KEY_PREFIX, "humpty.")
+    assert.deepEqual(Object.fromEntries(local.map), { "humpty.osmAccessToken": "token", baseLayer: "OpenStreetMap" })
+    assert.deepEqual(Object.fromEntries(session.map), { "humpty.oauthPending": "{}" })
+})
+
+test("every old key moves, whatever comes after the prefix", () => {
+    const storage = fakeStorage({
+        "relatify.osmAccessToken": "token",
+        "relatify.draft.123": '{"relationId":123}',
+        "relatify.overpassUrls": "https://example.org/a\nhttps://example.org/b",
+        "relatify.downloadSource": "postpass",
+        "relatify.postpassUrl": "https://example.org/p",
+    })
+    moveOldKeys(storage)
+    assert.deepEqual(Object.fromEntries(storage.map), {
+        "humpty.osmAccessToken": "token",
+        "humpty.draft.123": '{"relationId":123}',
+        "humpty.overpassUrls": "https://example.org/a\nhttps://example.org/b",
+        "humpty.downloadSource": "postpass",
+        "humpty.postpassUrl": "https://example.org/p",
+    })
+})
+
+test("a value already under the new key wins, and the old one is removed", () => {
+    const storage = fakeStorage({ "relatify.downloadSource": "postpass", "humpty.downloadSource": "overpass" })
+    moveOldKeys(storage)
+    assert.deepEqual(Object.fromEntries(storage.map), { "humpty.downloadSource": "overpass" })
+})
+
+test("other keys are left alone, and a second run changes nothing", () => {
+    const storage = fakeStorage({ baseLayer: "OpenStreetMap DE", "relatifyish": "1", "relatify.postpassUrl": "u" })
+    moveOldKeys(storage)
+    moveOldKeys(storage)
+    assert.deepEqual(Object.fromEntries(storage.map), { baseLayer: "OpenStreetMap DE", relatifyish: "1", "humpty.postpassUrl": "u" })
+})
+
+test("when the storage is full the value stays under the old key", () => {
+    const storage = fakeStorage({ "relatify.draft.5": "big" })
+    storage.setItem = () => {
+        throw new Error("QuotaExceededError")
+    }
+    moveOldKeys(storage)
+    assert.deepEqual(Object.fromEntries(storage.map), { "relatify.draft.5": "big" })
+})

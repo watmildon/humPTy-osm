@@ -1,9 +1,10 @@
 import { config } from "../../config.js"
 import { call } from "./api.js"
+import { KEY_PREFIX } from "./storageKeys.js"
 
-const STORAGE_KEY = "relatify.overpassUrls"
-const SOURCE_STORAGE_KEY = "relatify.downloadSource"
-const POSTPASS_STORAGE_KEY = "relatify.postpassUrl"
+const STORAGE_KEY = `${KEY_PREFIX}overpassUrls`
+const SOURCE_STORAGE_KEY = `${KEY_PREFIX}downloadSource`
+const POSTPASS_STORAGE_KEY = `${KEY_PREFIX}postpassUrl`
 
 const parseUrls = (text) =>
     text

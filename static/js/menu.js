@@ -562,10 +562,10 @@ export const updateUploadButton = () => {
         label.innerText = "Upload to OSM"
         submitUploadBtn.disabled = false
     } else if (loginAvailable()) {
-        label.innerText = "Log in to upload"
+        label.innerText = "Sign in to upload"
         submitUploadBtn.disabled = false
     } else {
-        label.innerText = "Upload unavailable (login is not configured)"
+        label.innerText = "Upload unavailable (sign-in is not configured)"
         submitUploadBtn.disabled = true
     }
 }
@@ -621,7 +621,7 @@ submitDownloadBtn.onclick = () => {
         .then((osmChange) => {
             const a = document.createElement("a")
             a.href = URL.createObjectURL(new Blob([osmChange], { type: "text/xml; charset=utf-8" }))
-            a.download = `relatify_${relationId}_${new Date().toISOString().replace(/:/g, "_")}.osc`
+            a.download = `humpty_${relationId}_${new Date().toISOString().replace(/:/g, "_")}.osc`
             a.click()
             URL.revokeObjectURL(a.href)
         })

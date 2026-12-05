@@ -40,7 +40,7 @@ if (!browserPath) {
 }
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
-const profileDir = mkdtempSync(join(tmpdir(), "relatify-smoke-"))
+const profileDir = mkdtempSync(join(tmpdir(), "humpty-smoke-"))
 
 const server = spawn(process.execPath, [join(root, "tools/serve.mjs"), String(serverPort)], { stdio: "ignore" })
 const browser = spawn(
@@ -169,7 +169,7 @@ if (usePostpass) {
         if (document.querySelector("#settings-form [data-source=postpass]").classList.contains("d-none")) throw new Error("the Postpass endpoint field is hidden")
         document.querySelector("#settings-form button[type=submit]").click()
     `)
-    await waitFor("Postpass turned on in Settings", `localStorage.getItem("relatify.downloadSource") === "postpass" && !document.querySelector("#settings-modal.show")`, 10000)
+    await waitFor("Postpass turned on in Settings", `localStorage.getItem("humpty.downloadSource") === "postpass" && !document.querySelector("#settings-modal.show")`, 10000)
 }
 
 await send("Page.navigate", { url: `http://127.0.0.1:${serverPort}/?relation=${relationId}&load=1` })

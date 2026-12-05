@@ -282,7 +282,7 @@ export const createEngine = ({ transport = fetchTransport, log = () => {} } = {}
     // -> { ok, error_code, error_message, changeset_id }
     const upload_osm = async (model) => {
         const relationId = Number(model.relationId)
-        if (!model.accessToken) throw new ApiError(401, "You need to log in with OpenStreetMap to upload")
+        if (!model.accessToken) throw new ApiError(401, "You need to sign in with OpenStreetMap to upload")
         log(`Uploading OSM change (${relationId})`)
 
         const osmChange = await timed("Building OSM change", () => buildOsmChange(relationId, model.route, true, source(), osm))
@@ -293,7 +293,7 @@ export const createEngine = ({ transport = fetchTransport, log = () => {} } = {}
             user = await userOsm.getAuthorizedUser()
         } catch (error) {
             if (error instanceof HttpStatusError && (error.statusCode === 401 || error.statusCode === 403))
-                throw new ApiError(401, "Your OpenStreetMap login is no longer valid. Log in again.")
+                throw new ApiError(401, "Your OpenStreetMap sign-in is no longer valid. Sign in again.")
             throw error
         }
 

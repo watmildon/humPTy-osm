@@ -1,10 +1,14 @@
-# OSM Relatify, browser edition
+# HumPTy-osm
 
-An editor for OpenStreetMap bus, trolleybus and tram route relations that runs entirely in the browser. This browser port is by Matthew Whilden, based on [OSM Relatify](https://github.com/Zaczero/osm-relatify) by Kamil Monicz. There is no server to operate: the site is a folder of static files.
+An editor for OpenStreetMap bus, trolleybus and tram route relations that runs entirely in the browser. It puts broken routes back together: you pick the roads and the stops, and it works out the path, the order and the roles. There is no server to operate: the site is a folder of static files.
+
+The name: PT for public transport, and Humpty Dumpty, who this time can be put together again.
+
+HumPTy-osm is by Matthew Whilden. It is derived from [OSM Relatify](https://github.com/Zaczero/osm-relatify) by Kamil Monicz. It began as a port of that application to the browser and has since gone its own way, so it is a separate project: please do not send its bugs to the original.
 
 The original application is a Python server. Here its engine (downloading the map around a route, finding the route through the ways the user picks, and building the change) is rewritten in plain JavaScript and runs in the visitor's browser, in a worker. It has no dependencies. Overpass and the OpenStreetMap API are called directly from the browser.
 
-Status: an early port. Loading, editing, route calculation and `.osc` export give the same results as the original on recorded real routes (see [Tests](#tests)). Login has been checked by hand against OpenStreetMap. Upload is implemented and covered by a test with a fake network, but has not yet been run against the real OpenStreetMap API.
+Status: early. Loading, editing, route calculation and `.osc` export are checked against stored results on recorded real routes (see [Tests](#tests)). Matching the original's output is no longer a goal; the places where the engine differs on purpose are listed under [Layout](#layout). Login has been checked by hand against OpenStreetMap. Upload is implemented and covered by a test with a fake network, but has not yet been run against the real OpenStreetMap API.
 
 ## What is different from the original
 
@@ -63,7 +67,7 @@ Publish these to any static host: `index.html`, `config.js`, `LICENSE`, `static/
 Then edit [config.js](config.js):
 
 1. **`osmClientId`**: register an application at <https://www.openstreetmap.org/oauth2/applications>.
-   - Redirect URI: the exact URL the page is served from, for example `https://example.org/relatify/`. For local use add `http://127.0.0.1:8000/`.
+   - Redirect URI: the exact URL the page is served from, for example `https://example.org/humpty/`. For local use add `http://127.0.0.1:8000/`.
    - Confidential application: no.
    - Permissions: `read_prefs` and `write_api`.
 2. **`repositoryUrl`**: where the source of your deployment lives. The licence (AGPL-3.0) requires offering the source to users.
@@ -95,7 +99,7 @@ Things to know:
 | Path | Contents |
 |---|---|
 | `index.html`, `config.js` | The page and its configuration |
-| `static/js/` | The page's scripts. `api.js`, `worker.js`, `auth.js`, `settings.js`, `drafts.js`, `history.js`, `edits.js`, `wayPieces.js`, `mapView.js` and `app.js` are new, and `map.js` is rewritten for MapLibre. Only `map.js` and `mapView.js` touch the map library: the first sets up the map, the second draws on it and handles clicks; the rest is the original frontend with server calls replaced |
+| `static/js/` | The page's scripts. `api.js`, `worker.js`, `auth.js`, `settings.js`, `drafts.js`, `storageKeys.js`, `history.js`, `edits.js`, `wayPieces.js`, `mapView.js` and `app.js` are new, and `map.js` is rewritten for MapLibre. Only `map.js` and `mapView.js` touch the map library: the first sets up the map, the second draws on it and handles clicks; the rest is the original frontend with server calls replaced |
 | `static/js/engine/` | The engine. `engine.js` is the entry point |
 | `tests/` | Tests |
 | `tools/serve.mjs` | A static file server for development |
@@ -127,6 +131,7 @@ node tests/browser_smoke.mjs --postpass   # the same, downloading with Postpass
 | `test_ordering.mjs` | Merging download cells into boxes, and the order of things that are otherwise equal |
 | `test_history.mjs` | Undo and redo, also when ways are cut differently in between, and the draft that keeps them (page code) |
 | `test_way_pieces.mjs` | Carrying the selection over when ways are cut differently (page code) |
+| `test_storage_keys.mjs` | Moving what the browser stored under the old name's keys to the new ones (page code) |
 | `test_parity.mjs` | Real routes with recorded traffic, compared with stored results. Skipped without the recordings |
 
 The browser smoke test talks to the real OpenStreetMap API and to the configured Overpass server.
@@ -148,4 +153,18 @@ At the time of the rewrite the engine, then still using the original's merging a
 
 ## Licence
 
-AGPL-3.0, the same as the original; see [LICENSE](LICENSE). The browser port is by Matthew Whilden; the original application it is based on is by Kamil Monicz.
+AGPL-3.0, the same as the original; see [LICENSE](LICENSE). HumPTy-osm is by Matthew Whilden; the original application it is derived from, OSM Relatify, is by Kamil Monicz.
+
+It includes or builds on these open source projects:
+
+| Project | Used for | Licence |
+|---|---|---|
+| [OSM Relatify](https://github.com/Zaczero/osm-relatify) | The application this one is derived from | [AGPL-3.0](https://github.com/Zaczero/osm-relatify/blob/main/LICENSE) |
+| [Bootstrap](https://getbootstrap.com/) | Page layout and controls | [MIT](https://github.com/twbs/bootstrap/blob/main/LICENSE) |
+| [Bootstrap Icons](https://icons.getbootstrap.com/) | The gear and the GitHub mark in the header | [MIT](https://github.com/twbs/icons/blob/main/LICENSE) |
+| [MapLibre GL JS](https://maplibre.org/) | The map | [BSD 3-Clause](https://github.com/maplibre/maplibre-gl-js/blob/main/LICENSE.txt) |
+| [Pinhead](https://pinhead.ink/) | Map pins, icons and the egg in the logo | [CC0 1.0](https://github.com/waysidemapping/pinhead/blob/main/LICENSE) |
+| [Rapid](https://github.com/meta/Rapid) | The one-colour OpenStreetMap logo | [ISC](https://github.com/meta/Rapid/blob/main/LICENSE.md) |
+| [RBush](https://github.com/mourner/rbush) | Finding the ways near a stop | [MIT](https://github.com/mourner/rbush/blob/master/LICENSE) |
+
+Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors.

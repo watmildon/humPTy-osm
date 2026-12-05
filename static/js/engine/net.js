@@ -9,7 +9,7 @@ import { HttpStatusError, NetworkError } from "./errors.js"
 // and an extra header there would turn simple cross-origin requests into
 // preflighted ones, which the Postpass server does not answer.
 const IN_BROWSER = typeof navigator !== "undefined" && !/^(Node\.js|Deno|Bun)/.test(navigator.userAgent ?? "")
-const OWN_HEADERS = IN_BROWSER ? {} : { "User-Agent": `osm-relatify-js/${VERSION}` }
+const OWN_HEADERS = IN_BROWSER ? {} : { "User-Agent": `humpty-osm/${VERSION}` }
 
 export const fetchTransport = async (method, url, body, headers, timeout) => {
     const options = { method, headers: { ...OWN_HEADERS, ...headers }, signal: AbortSignal.timeout(Math.round(timeout * 1000)) }

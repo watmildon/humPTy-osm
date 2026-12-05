@@ -2,9 +2,10 @@
 // the browser. There is no client secret; the access token is kept in
 // localStorage and sent only to the OpenStreetMap API.
 import { config } from "../../config.js"
+import { KEY_PREFIX } from "./storageKeys.js"
 
-const TOKEN_KEY = "relatify.osmAccessToken"
-const PENDING_KEY = "relatify.oauthPending"
+const TOKEN_KEY = `${KEY_PREFIX}osmAccessToken`
+const PENDING_KEY = `${KEY_PREFIX}oauthPending`
 const SCOPES = "read_prefs write_api"
 const OSM_WEBSITE = "https://www.openstreetmap.org"
 const OSM_API = "https://api.openstreetmap.org/api"
@@ -63,8 +64,8 @@ export const completeLogin = async () => {
     const restored = pending ? `${pending.search}${pending.hash}` : ""
     window.history.replaceState(null, "", window.location.pathname + restored)
 
-    if (!pending || pending.state !== params.get("state")) return "Login failed: the response did not match the request."
-    if (params.has("error")) return `Login was not completed: ${params.get("error_description") ?? params.get("error")}`
+    if (!pending || pending.state !== params.get("state")) return "Sign-in failed: the response did not match the request."
+    if (params.has("error")) return `Sign-in was not completed: ${params.get("error_description") ?? params.get("error")}`
 
     try {
         const resp = await fetch(`${OSM_WEBSITE}/oauth2/token`, {
@@ -78,12 +79,12 @@ export const completeLogin = async () => {
                 code_verifier: pending.verifier,
             }),
         })
-        if (!resp.ok) return `Login failed: OpenStreetMap responded with status ${resp.status}.`
+        if (!resp.ok) return `Sign-in failed: OpenStreetMap responded with status ${resp.status}.`
         localStorage.setItem(TOKEN_KEY, (await resp.json()).access_token)
         return null
     } catch (error) {
         console.error(error)
-        return "Login failed: could not reach OpenStreetMap."
+        return "Sign-in failed: could not reach OpenStreetMap."
     }
 }
 

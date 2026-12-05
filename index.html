@@ -7,16 +7,13 @@
   <!-- Scripts only from this site: OSM data is shown on this page and the login token is kept in localStorage. -->
   <meta http-equiv="Content-Security-Policy"
     content="default-src 'self'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src *; object-src 'none'; base-uri 'none'; form-action 'self'">
-  <title>OSM Relatify | OpenStreetMap public transport made easy</title>
+  <title>HumPTy-osm | Put OpenStreetMap public transport routes back together</title>
   <meta name="description"
-    content="OpenStreetMap public transport made easy. OSM Relatify is a web editor for bus and tram route relations. This edition runs entirely in your browser.">
+    content="HumPTy-osm puts OpenStreetMap public transport routes back together. A web editor for bus, trolleybus and tram route relations that runs entirely in your browser.">
 
+  <link rel="icon" type="image/svg+xml" href="static/img/favicon/icon.svg">
   <link rel="icon" sizes="512x512" type="image/png" href="static/img/favicon/512.png">
-  <link rel="icon" sizes="512x512" type="image/webp" href="static/img/favicon/512.webp">
-  <link rel="icon" sizes="256x256" type="image/png" href="static/img/favicon/256.png">
-  <link rel="icon" sizes="256x256" type="image/webp" href="static/img/favicon/256.webp">
-  <link rel="apple-touch-icon" sizes="512x512" type="image/png" href="static/img/favicon/512.png">
-  <link rel="apple-touch-icon" sizes="256x256" type="image/png" href="static/img/favicon/256.png">
+  <link rel="apple-touch-icon" sizes="180x180" type="image/png" href="static/img/favicon/180.png">
 
   <link rel="stylesheet" href="static/css/bootstrap.min.css" />
   <link rel="stylesheet" href="static/maplibre/maplibre-gl.css" />
@@ -52,46 +49,25 @@
 
   <div class="container-full-screen">
 
-    <nav class="navbar navbar-expand-lg py-1">
+    <nav class="navbar navbar-expand py-1">
       <div class="container-fluid">
 
         <span class="navbar-brand">
-          <img src="static/img/favicon/256.webp" width="30" class="d-inline-block align-text-top" alt="">
-          <a class="link-dark link-underline-opacity-0" href="./">Relatify-web</a>
-          <span class="navbar-brand-sub">
-            the static site version of 
-            <a class="link-dark link-offset-1 link-underline-opacity-25 link-underline-opacity-75-hover"
-              href="https://github.com/Zaczero/osm-relatify" target="_blank" rel="noopener">Relatify</a>
-          </span>
+          <img src="static/img/favicon/icon.svg" width="30" height="30" class="d-inline-block align-text-top" alt="">
+          <a class="link-dark link-underline-opacity-0" href="./">HumPTy-osm</a>
+          <span class="navbar-brand-sub d-none d-sm-inline">puts transit routes back together</span>
         </span>
 
-        <button class="navbar-toggler" data-bs-toggle="collapse" data-bs-target="#navbar-collapse">
-          <span class="navbar-toggler-icon"></span>
-        </button>
-
-        <div id="navbar-collapse" class="collapse navbar-collapse">
-          <ul class="navbar-nav me-auto">
-            <li class="nav-item">
-              <button class="nav-link" data-bs-toggle="modal" data-bs-target="#settings-modal">Settings</button>
-            </li>
-            <li class="nav-item">
-              <button class="nav-link" data-bs-toggle="modal" data-bs-target="#licenses-modal">Licenses</button>
-            </li>
-            <li class="nav-item">
-              <a class="nav-link" href="https://wiki.openstreetmap.org/wiki/Relatify" target="_blank"
-                rel="noopener">Help</a>
-            </li>
-            <li class="nav-item d-none" data-repository-link="">
-              <a class="nav-link" target="_blank" rel="noopener">Source code</a>
-            </li>
-            <li class="nav-item d-none" data-repository-link="/issues">
-              <a class="nav-link" target="_blank" rel="noopener">Bug report</a>
-            </li>
-          </ul>
-        </div>
-
-        <ul class="navbar-nav ms-auto">
+        <ul class="navbar-nav ms-auto flex-row align-items-center">
           <li class="nav-item d-flex align-items-center" id="user-box"></li>
+          <li class="nav-item">
+            <button class="nav-link nav-icon" data-bs-toggle="modal" data-bs-target="#settings-modal" title="Settings"
+              aria-label="Settings"><span class="ph ph-gear"></span></button>
+          </li>
+          <li class="nav-item d-none" data-repository-link="">
+            <a class="nav-link nav-icon" target="_blank" rel="noopener" title="Source code"
+              aria-label="Source code"><span class="ph ph-github"></span></a>
+          </li>
         </ul>
 
       </div>
@@ -240,65 +216,6 @@
         </div>
 
       </form>
-    </div>
-  </div>
-
-  <div class="modal fade" id="licenses-modal" tabindex="-1">
-    <div class="modal-dialog modal-dialog-scrollable">
-      <div class="modal-content">
-
-        <div class="modal-header">
-          <h5 class="modal-title">Open Source Licenses — Thank You!</h5>
-          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-        </div>
-
-        <div class="modal-body">
-          <p>
-            This browser port is by watmildon. It is based on
-            <a href="https://github.com/Zaczero/osm-relatify" target="_blank" rel="noopener">osm-relatify</a>
-          </p>
-          <p>It uses these open source projects:</p>
-
-          <table class="table table-bordered">
-            <thead>
-              <tr>
-                <th scope="col">Project</th>
-                <th scope="col">License</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td><a href="https://github.com/Zaczero/osm-relatify" target="_blank" rel="noopener">osm-relatify</a></td>
-                <td><a href="https://github.com/Zaczero/osm-relatify/blob/main/LICENSE" target="_blank" rel="noopener">AGPL-3.0</a></td>
-              </tr>
-              <tr>
-                <td><a href="https://getbootstrap.com/" target="_blank" rel="noopener">Bootstrap</a></td>
-                <td><a href="https://github.com/twbs/bootstrap/blob/main/LICENSE" target="_blank" rel="noopener">MIT</a></td>
-              </tr>
-              <tr>
-                <td><a href="https://maplibre.org/" target="_blank" rel="noopener">MapLibre GL JS</a></td>
-                <td><a href="https://github.com/maplibre/maplibre-gl-js/blob/main/LICENSE.txt" target="_blank" rel="noopener">BSD 3-Clause</a></td>
-              </tr>
-              <tr>
-                <td><a href="https://pinhead.ink/" target="_blank" rel="noopener">Pinhead</a> (map pin symbols)</td>
-                <td><a href="https://github.com/waysidemapping/pinhead/blob/main/LICENSE" target="_blank" rel="noopener">CC0 1.0</a></td>
-              </tr>
-              <tr>
-                <td><a href="https://github.com/meta/Rapid" target="_blank" rel="noopener">Rapid</a> (one-colour OpenStreetMap logo)</td>
-                <td><a href="https://github.com/meta/Rapid/blob/main/LICENSE.md" target="_blank" rel="noopener">ISC</a></td>
-              </tr>
-              <tr>
-                <td><a href="https://github.com/mourner/rbush" target="_blank" rel="noopener">RBush</a></td>
-                <td><a href="https://github.com/mourner/rbush/blob/master/LICENSE" target="_blank" rel="noopener">MIT</a></td>
-              </tr>
-            </tbody>
-          </table>
-
-          <p class="mb-0">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank"
-              rel="noopener">OpenStreetMap</a> contributors.</p>
-        </div>
-
-      </div>
     </div>
   </div>
 
