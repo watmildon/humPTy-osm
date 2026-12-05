@@ -81,7 +81,8 @@ export const showRoute = (latLngs) => {
         latLngs?.length > 1 ? [{ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: latLngs.map(toLngLat) } }] : [],
     )
     push("route")
-    animateRoute(data.route.features.length > 0)
+    routeShown = data.route.features.length > 0
+    animateRoute()
 }
 
 // For tests: how much is on the map, and how many of the pin images loaded.
@@ -203,10 +204,15 @@ const lessThan = (a, b) => {
 // --- the moving dashes of the route ---
 
 const ROUTE_WIDTH = 4
+const ROUTE_OPACITY = 0.75
 const DASH = 22 / ROUTE_WIDTH // in line widths
 const GAP = 20 / ROUTE_WIDTH
-const DASH_STEPS = 28
-const DASH_INTERVAL = 50 // ms
+// A period of the dashes is DASH_STEPS steps of DASH_INTERVAL. Every step
+// draws the map twice (MapLibre follows each style change with one more
+// frame), so fewer steps per second cost less; 28 steps of 50 ms are smoother
+// at about twice the cost.
+const DASH_STEPS = 14
+const DASH_INTERVAL = 100 // ms
 
 // The dashes, moved forward by a part (0..1) of their period.
 const dashArray = (part) => {
@@ -214,19 +220,33 @@ const dashArray = (part) => {
     return offset <= GAP ? [0, offset, DASH, GAP - offset] : [offset - GAP, GAP, DASH - (offset - GAP)]
 }
 
-let dashTimer = null
+// The route is drawn by one layer per step, each with its dashes a little
+// further on, and only one of them is visible. Changing the dashes of a layer
+// makes MapLibre rebuild the whole source; changing its opacity is cheap, and
+// a layer that cannot be seen is not drawn at all.
+const routeLayer = (step) => `route-${step}`
+
 let dashStep = 0
-const animateRoute = (on) => {
+const showDashStep = (step) => {
+    map.setPaintProperty(routeLayer(dashStep), "line-opacity", 0)
+    dashStep = step
+    map.setPaintProperty(routeLayer(dashStep), "line-opacity", ROUTE_OPACITY)
+}
+
+// The dashes stand still for those who ask for less motion, and nothing runs
+// while there is no route or the page cannot be seen.
+const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)")
+let routeShown = false
+let dashTimer = null
+const animateRoute = () => {
+    const on = ready && routeShown && !reduceMotion.matches && !document.hidden
     if (!on) {
         clearInterval(dashTimer)
         dashTimer = null
-    } else if (dashTimer === null)
-        dashTimer = setInterval(() => {
-            if (!ready || document.hidden) return
-            dashStep = (dashStep + 1) % DASH_STEPS
-            map.setPaintProperty("route", "line-dasharray", dashArray(dashStep / DASH_STEPS))
-        }, DASH_INTERVAL)
+    } else if (dashTimer === null) dashTimer = setInterval(() => showDashStep((dashStep + 1) % DASH_STEPS), DASH_INTERVAL)
 }
+reduceMotion.addEventListener("change", animateRoute)
+document.addEventListener("visibilitychange", animateRoute)
 
 // --- images and layers ---
 
@@ -337,12 +357,21 @@ mapReady.then(async () => {
         },
         paint: { "icon-opacity": ["case", isMember, 1, 0.55] },
     })
-    map.addLayer({
-        id: "route",
-        type: "line",
-        source: "route",
-        paint: { "line-color": "#fff", "line-width": ROUTE_WIDTH, "line-opacity": 0.75, "line-dasharray": dashArray(0) },
-    })
+    // all on one source with the same layout, so they share one set of tiles
+    for (let step = 0; step < DASH_STEPS; step++)
+        map.addLayer({
+            id: routeLayer(step),
+            type: "line",
+            source: "route",
+            paint: {
+                "line-color": "#fff",
+                "line-width": ROUTE_WIDTH,
+                "line-opacity": step === dashStep ? ROUTE_OPACITY : 0,
+                // no fade, which would keep the map drawing in between
+                "line-opacity-transition": { duration: 0, delay: 0 },
+                "line-dasharray": dashArray(step / DASH_STEPS),
+            },
+        })
     map.addLayer({
         id: "stops-off",
         type: "symbol",
@@ -355,4 +384,5 @@ mapReady.then(async () => {
     map.addLayer({ id: "endpoints", type: "symbol", source: "endpoints", layout: { ...icon, "icon-image": ["get", "icon"] } })
 
     ready = true
+    animateRoute()
 })
