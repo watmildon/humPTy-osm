@@ -1,11 +1,14 @@
 // Calls into the engine (static/js/engine), which runs in a worker. This
 // replaces the HTTP and WebSocket endpoints of the original server.
+import { describeEngineError } from "./core/text.js"
 
+// An error of the engine: { status, detail, code } (see describeError in engine.js).
 export class ApiError extends Error {
-    constructor(status, detail) {
+    constructor(status, detail, code = null) {
         super(detail)
         this.status = status
         this.detail = detail
+        this.code = code
     }
 }
 
@@ -29,7 +32,7 @@ worker.onmessage = (e) => {
 
     const envelope = message.envelope
     if (envelope.ok) resolve(envelope.result)
-    else reject(new ApiError(envelope.error.status, envelope.error.detail))
+    else reject(new ApiError(envelope.error.status, envelope.error.detail, envelope.error.code))
 }
 
 worker.onerror = (e) => {
@@ -51,7 +54,9 @@ export const call = (method, model) =>
         worker.postMessage({ id, method, model })
     })
 
+// Any error as text for the user: what went wrong, and for the errors of the
+// engine that have a remedy in this page, what to do.
 export const describeError = (error) => {
-    if (error instanceof ApiError) return error.status ? `${error.detail} (${error.status})` : error.detail
+    if (error instanceof ApiError) return describeEngineError(error)
     return String(error?.message ?? error)
 }

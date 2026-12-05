@@ -1,6 +1,7 @@
 // From a calculated route to the relation's member list, and to the osmChange
 // document that updates the relation (and splits ways where the route uses
 // only part of one).
+import { ERROR_WAY_CONFLICT } from "./codes.js"
 import { CHANGESET_ID_PLACEHOLDER, CREATED_BY } from "./config.js"
 import { elementId, splitElementId } from "./elementId.js"
 import { ApiError, AssertionError } from "./errors.js"
@@ -265,7 +266,7 @@ export const buildOsmChange = async (relationId, route, includeChangesetId, sour
                     // first and last node, the way is not what was split.
                     const nd = [wayData.nd ?? []].flat()
                     if (nd.length > 0 && Number(nd[0]["@ref"]) === piece.nodes[0] && Number(nd.at(-1)["@ref"]) === piece.nodes.at(-1))
-                        throw new ApiError(409, `Conflict: Way ${wayId} was modified. Go back and click "Refresh map data", then check the route there.`)
+                        throw new ApiError(409, `Conflict: Way ${wayId} was modified on OpenStreetMap after it was downloaded.`, ERROR_WAY_CONFLICT)
                     change.osmChange.modify.way.push(newData)
                 } else {
                     newData["@id"] = uniqueIds.get(pieceId)

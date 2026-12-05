@@ -9,6 +9,14 @@
 // download_osm_change, upload_osm. They take and return plain JSON-compatible
 // data. Failures are thrown as ApiError, HttpStatusError or NetworkError;
 // dispatch() turns them into messages for the user instead.
+import {
+    ERROR_OVERPASS_RATE_LIMITED,
+    ERROR_OVERPASS_UNAVAILABLE,
+    ERROR_OVERPASS_UNREACHABLE,
+    ERROR_POSTPASS_REJECTED,
+    ERROR_POSTPASS_UNAVAILABLE,
+    ERROR_POSTPASS_UNREACHABLE,
+} from "./codes.js"
 import { CREATED_BY } from "./config.js"
 import { ApiError, AssertionError, HttpStatusError, NetworkError, assert } from "./errors.js"
 import { fetchTransport, makeRequest } from "./net.js"
@@ -72,16 +80,17 @@ export const makeComment = (relationId, tags) => {
     return `Updated route #${relationId}`
 }
 
+// -> [detail, code]: what went wrong, in words that can be shown to the user,
+// and which error it is (see codes.js). What to do about it in the page is
+// for the page to say.
 const describeHttpError = (e) => {
     if (e.service === "Overpass") {
-        if (e.statusCode === 429)
-            return "The Overpass server is rate limiting requests (429). Wait a minute and try again, or set a different Overpass endpoint in Settings."
+        if (e.statusCode === 429) return ["The Overpass server is rate limiting requests (429). Wait a minute and try again.", ERROR_OVERPASS_RATE_LIMITED]
         if (e.statusCode >= 500 || e.statusCode === 408)
-            return `The Overpass server is overloaded or unavailable (${e.statusCode}). Try again later, or set a different Overpass endpoint in Settings.`
-        return `The Overpass server rejected the request (${e.statusCode}).`
+            return [`The Overpass server is overloaded or unavailable (${e.statusCode}). Try again later.`, ERROR_OVERPASS_UNAVAILABLE]
+        return [`The Overpass server rejected the request (${e.statusCode}).`, null]
     }
     if (e.service === "Postpass") {
-        const turnOff = 'Try again later, or set "Download from" to Overpass in Settings.'
         if (e.statusCode === 400) {
             // the database's own message; the server sometimes sends it twice
             const lines = new Set(
@@ -91,12 +100,12 @@ const describeHttpError = (e) => {
                     .filter(Boolean),
             )
             const reason = [...lines].join(" ").slice(0, 300)
-            return `The Postpass server rejected the query (400).${reason ? ` ${reason}.` : ""} ${turnOff}`
+            return [`The Postpass server rejected the query (400).${reason ? ` ${reason}.` : ""} Try again later.`, ERROR_POSTPASS_REJECTED]
         }
-        return `The Postpass server is overloaded or unavailable (${e.statusCode}). ${turnOff}`
+        return [`The Postpass server is overloaded or unavailable (${e.statusCode}). Try again later.`, ERROR_POSTPASS_UNAVAILABLE]
     }
     const detail = e.text.trim().slice(0, 500)
-    return `${e.service} responded with status ${e.statusCode}.${detail ? ` ${detail}` : ""}`
+    return [`${e.service} responded with status ${e.statusCode}.${detail ? ` ${detail}` : ""}`, null]
 }
 
 const describeNetworkError = (e) => {
@@ -105,20 +114,23 @@ const describeNetworkError = (e) => {
         message +=
             " If you set a custom Overpass endpoint, check the URL, that it allows cross-origin requests," +
             " and that it is served over https when this page is."
-    if (e.service === "Postpass")
-        message +=
-            " If you set a custom Postpass endpoint, check the URL and that it allows cross-origin requests." +
-            ' Or set "Download from" to Overpass in Settings.'
-    return message
+    if (e.service === "Postpass") message += " If you set a custom Postpass endpoint, check the URL and that it allows cross-origin requests."
+
+    const code = { Overpass: ERROR_OVERPASS_UNREACHABLE, Postpass: ERROR_POSTPASS_UNREACHABLE }[e.service] ?? null
+    return [message, code]
 }
 
-// The error as { status, detail }, with a detail that can be shown to the user.
+// The error as { status, detail }, with a detail that can be shown to the
+// user. Errors that the caller may want to tell apart also have a code (see
+// codes.js); the others have no such property.
 export const describeError = (error) => {
-    if (error instanceof ApiError) return { status: error.status, detail: error.detail }
-    if (error instanceof HttpStatusError) return { status: error.statusCode, detail: describeHttpError(error) }
-    if (error instanceof NetworkError) return { status: 0, detail: describeNetworkError(error) }
-    if (error instanceof AssertionError) return { status: 400, detail: error.message }
-    return { status: 500, detail: `${error?.name ?? "Error"}: ${error?.message ?? error}` }
+    const described = (status, detail, code) => (code ? { status, detail, code } : { status, detail })
+
+    if (error instanceof ApiError) return described(error.status, error.detail, error.code)
+    if (error instanceof HttpStatusError) return described(error.statusCode, ...describeHttpError(error))
+    if (error instanceof NetworkError) return described(0, ...describeNetworkError(error))
+    if (error instanceof AssertionError) return described(400, error.message)
+    return described(500, `${error?.name ?? "Error"}: ${error?.message ?? error}`)
 }
 
 // transport: see net.js (default: fetch). log: receives progress messages.
@@ -315,7 +327,7 @@ export const createEngine = ({ transport = fetchTransport, log = () => {} } = {}
     }
 
     // Like call(), but never throws:
-    // -> { ok: true, result } or { ok: false, error: { status, detail } }
+    // -> { ok: true, result } or { ok: false, error: { status, detail, code? } }
     const dispatch = async (method, model) => {
         try {
             return { ok: true, result: await call(method, model) }
@@ -325,5 +337,5 @@ export const createEngine = ({ transport = fetchTransport, log = () => {} } = {}
         }
     }
 
-    return { call, dispatch, clearCaches, source, osm }
+    return { call, dispatch, clearCaches, source }
 }

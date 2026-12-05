@@ -123,7 +123,7 @@ test("a route along the street", async () => {
         "way/12:",
     ])
     // nothing to do: this is what the relation already has
-    assert.deepEqual(route.warnings, [{ severity: 10, message: "The route is unchanged", extra: [] }])
+    assert.deepEqual(route.warnings, [{ severity: 10, code: "unchanged", message: "The route is unchanged", extra: [] }])
 })
 
 test("ways drawn against the direction of travel are used in reverse", async () => {
@@ -175,7 +175,7 @@ test("a member way off the route is reported", async () => {
     // a dead end without a turning circle cannot be part of the route
     assert.deepEqual(wayIds(route), ["10", "11", "12"])
     assert.deepEqual(messages(route), ["Some ways are not used"])
-    assert.deepEqual(route.warnings[0], { severity: 1, message: "Some ways are not used", extra: ["13"] })
+    assert.deepEqual(route.warnings[0], { severity: 1, code: "ways_not_used", message: "Some ways are not used", extra: ["13"] })
 })
 
 test("a stop the route does not pass is reported", async () => {
@@ -433,4 +433,41 @@ test("the angle between two connected ways", () => {
     close(angleBetweenWays([at(0), at(1)], [at(1), at(1, 1)]), 90) // a turn
     close(angleBetweenWays([at(0), at(1)], [at(2), at(1)]), 180) // straight on, the other way drawn in reverse
     assert.throws(() => angleBetweenWays([at(0), at(1)], [at(5), at(6)]))
+})
+
+test("every warning says which one it is, apart from the English text", async () => {
+    // as in "a one-way street against the route stops it"
+    const definition = street()
+    definition.ways[11] = { nodes: [4, 3], tags: { ...ROAD, oneway: "yes" } }
+    const blocked = await load(definition)
+    const route = await blocked.engine.call("calc_route", calcInput(1, blocked.query))
+
+    assert.deepEqual(
+        route.warnings.map((w) => w.code),
+        ["ways_not_used", "end_not_reached", "stops_not_reached", "too_few_stops", "stops_far_away"],
+    )
+
+    // the relation as it is on OpenStreetMap
+    const { engine, query } = await load(street())
+    const unchanged = await engine.call("calc_route", calcInput(1, query))
+    assert.deepEqual(
+        unchanged.warnings.map((w) => w.code),
+        ["unchanged"],
+    )
+
+    for (const warning of [...route.warnings, ...unchanged.warnings]) assert.deepEqual(Object.keys(warning).sort(), ["code", "extra", "message", "severity"])
+})
+
+test("a conflict says which error it is, and does not name the page's buttons", async () => {
+    const definition = longWay()
+    const { engine, query } = await load(definition)
+    const route = await engine.call("calc_route", calcInput(1, query, { deselect: new Set(["20_2_3", "20_3_3"]), stopWay: "20_1_3" }))
+
+    definition.ways[20].nodes = [1, 2, 3]
+    engine.clearCaches()
+    const { error } = await engine.dispatch("download_osm_change", { relationId: 1, route, tags: query.tags })
+
+    assert.equal(error.code, "way_conflict")
+    assert.equal(error.status, 409)
+    assert.ok(!error.detail.includes("Refresh map data"), error.detail)
 })

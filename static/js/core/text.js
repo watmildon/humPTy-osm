@@ -1,4 +1,12 @@
 // Text and HTML for the page, worked out from data. No DOM.
+import {
+    ERROR_OVERPASS_RATE_LIMITED,
+    ERROR_OVERPASS_UNAVAILABLE,
+    ERROR_POSTPASS_REJECTED,
+    ERROR_POSTPASS_UNAVAILABLE,
+    ERROR_POSTPASS_UNREACHABLE,
+    ERROR_WAY_CONFLICT,
+} from "../engine/codes.js"
 
 // OSM data (names, tags) is written by anyone. Escape it before putting it into HTML.
 export const escapeHtml = (text) =>
@@ -28,6 +36,26 @@ export const styleStopName = (name) =>
             .map((d) => `<span class="digit digit-${d}">${d}</span>`)
             .join(""),
     )
+
+// What the user can do in this page about an error of the engine, by the
+// error's code (see engine/codes.js). The engine says what went wrong; the
+// names of the page's buttons and settings belong here.
+const OVERPASS_ADVICE = "You can also set a different Overpass endpoint in Settings."
+const POSTPASS_ADVICE = 'You can also set "Download from" to Overpass in Settings.'
+const ERROR_ADVICE = {
+    [ERROR_OVERPASS_RATE_LIMITED]: OVERPASS_ADVICE,
+    [ERROR_OVERPASS_UNAVAILABLE]: OVERPASS_ADVICE,
+    [ERROR_POSTPASS_REJECTED]: POSTPASS_ADVICE,
+    [ERROR_POSTPASS_UNAVAILABLE]: POSTPASS_ADVICE,
+    [ERROR_POSTPASS_UNREACHABLE]: POSTPASS_ADVICE,
+    [ERROR_WAY_CONFLICT]: 'Go back and click "Refresh map data", then check the route there.',
+}
+
+// An error of the engine ({ status, detail, code }) as text for the user.
+export const describeEngineError = ({ status, detail, code }) => {
+    const advice = ERROR_ADVICE[code]
+    return `${detail}${advice ? ` ${advice}` : ""}${status ? ` (${status})` : ""}`
+}
 
 // When a draft was saved, in the reader's own date format.
 export const formatSavedAt = (savedAt) => new Date(savedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })

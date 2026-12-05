@@ -205,7 +205,9 @@ test("errors are explained without URLs", async () => {
         const { error } = await engine.dispatch("query", { relationId: 1 })
         assert.equal(error.status, status)
         assert.ok(error.detail.includes(expected), error.detail)
-        assert.ok(error.detail.includes('set "Download from" to Overpass in Settings'), error.detail)
+        // which error it is: the page adds how to turn Postpass off
+        assert.match(error.code, /^postpass_(rejected|unavailable|unreachable)$/)
+        assert.ok(!error.detail.includes("Settings"), error.detail)
         assert.ok(!error.detail.includes("example"), error.detail)
     }
 })

@@ -226,3 +226,28 @@ test("changeset comments", () => {
     assert.equal(makeComment(5, { ref: "33" }), "Updated route: 33, #5")
     assert.equal(makeComment(5, {}), "Updated route #5")
 })
+
+test("errors that have a remedy say which they are, and leave the page's wording to the page", async () => {
+    const cases = [
+        [429, "overpass_rate_limited"],
+        [504, "overpass_unavailable"],
+        ["unreachable", "overpass_unreachable"],
+    ]
+    for (const [failure, code] of cases) {
+        engine.clearCaches()
+        overpassStatus = { "https://a.example/api": failure, "https://b.example/api": failure }
+        const { error } = await engine.dispatch("query", { relationId: 1 })
+        assert.equal(error.code, code)
+        assert.ok(!error.detail.includes("Settings"), error.detail)
+    }
+
+    // an error with nothing particular to do about it has no code at all
+    engine.clearCaches()
+    overpassStatus = { "https://a.example/api": 400, "https://b.example/api": 400 }
+    const { error } = await engine.dispatch("query", { relationId: 1 })
+    assert.deepEqual(Object.keys(error).sort(), ["detail", "status"])
+})
+
+test("the engine hands out its methods, and nothing of its insides", () => {
+    assert.deepEqual(Object.keys(createEngine()).sort(), ["call", "clearCaches", "dispatch", "source"])
+})

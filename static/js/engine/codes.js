@@ -1,0 +1,30 @@
+// Stable names for what the engine reports, so that whoever uses it can tell
+// one case from another without reading the English text, which may be
+// reworded or translated. Imports nothing: the page uses these names as well.
+
+// How much a warning matters. Only a route whose warnings are all LOW can be
+// finished.
+export const SEVERITY_LOW = 0
+export const SEVERITY_HIGH = 1
+export const SEVERITY_UNCHANGED = 10 // there is nothing to upload
+
+// The `code` of a warning on a calculated route (see warnings.js). `extra`
+// holds ids where noted.
+export const WARNING_WAYS_NOT_USED = "ways_not_used" // extra: the ids of the ways
+export const WARNING_END_NOT_REACHED = "end_not_reached"
+export const WARNING_STOPS_FAR_AWAY = "stops_far_away" // extra: the ids of the stops
+export const WARNING_STOPS_NOT_REACHED = "stops_not_reached" // extra: the ids of the stops
+export const WARNING_TOO_FEW_STOPS = "too_few_stops"
+export const WARNING_NOT_ROUNDTRIP = "not_roundtrip"
+export const WARNING_UNCHANGED = "unchanged"
+
+// The `code` of an error, where there is something particular to do about it.
+// Other errors have none.
+export const ERROR_OVERPASS_RATE_LIMITED = "overpass_rate_limited"
+export const ERROR_OVERPASS_UNAVAILABLE = "overpass_unavailable"
+export const ERROR_OVERPASS_UNREACHABLE = "overpass_unreachable"
+export const ERROR_POSTPASS_REJECTED = "postpass_rejected"
+export const ERROR_POSTPASS_UNAVAILABLE = "postpass_unavailable"
+export const ERROR_POSTPASS_UNREACHABLE = "postpass_unreachable"
+// A way changed on OpenStreetMap after it was downloaded: download the map again.
+export const ERROR_WAY_CONFLICT = "way_conflict"

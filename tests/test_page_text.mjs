@@ -4,7 +4,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { describeDataAge, escapeHtml, getBusCollectionName, styleStopName } from "../static/js/core/text.js"
+import { describeDataAge, describeEngineError, escapeHtml, getBusCollectionName, styleStopName } from "../static/js/core/text.js"
 
 test("escapeHtml leaves no character that can start markup or end an attribute", () => {
     assert.equal(escapeHtml(`<img src=x onerror="alert(1)">`), "&lt;img src=x onerror=&quot;alert(1)&quot;&gt;")
@@ -92,4 +92,28 @@ test("a timestamp in the future counts as now, and one that is missing or unread
     assert.equal(describeDataAge({ dataSource: "Overpass" }, NOW), null)
     assert.equal(describeDataAge({ overpassTimestamp: "", dataSource: "Overpass" }, NOW), null)
     assert.equal(describeDataAge({ overpassTimestamp: "not a date", dataSource: "Overpass" }, NOW), null)
+})
+
+test("an error of the engine is shown with what to do about it in this page", () => {
+    assert.equal(
+        describeEngineError({ status: 429, detail: "The Overpass server is rate limiting requests (429). Wait a minute and try again.", code: "overpass_rate_limited" }),
+        "The Overpass server is rate limiting requests (429). Wait a minute and try again. You can also set a different Overpass endpoint in Settings. (429)",
+    )
+    assert.ok(describeEngineError({ status: 503, detail: "Busy.", code: "overpass_unavailable" }).includes("a different Overpass endpoint in Settings"))
+
+    for (const code of ["postpass_rejected", "postpass_unavailable", "postpass_unreachable"])
+        assert.ok(describeEngineError({ status: 0, detail: "No Postpass.", code }).includes('set "Download from" to Overpass in Settings'), code)
+
+    assert.equal(
+        describeEngineError({ status: 409, detail: "Conflict: Way 20 was modified on OpenStreetMap after it was downloaded.", code: "way_conflict" }),
+        'Conflict: Way 20 was modified on OpenStreetMap after it was downloaded. Go back and click "Refresh map data", then check the route there. (409)',
+    )
+})
+
+test("an error without a remedy, or with a code this page does not know, is shown as it is", () => {
+    assert.equal(describeEngineError({ status: 404, detail: "Relation not found" }), "Relation not found (404)")
+    assert.equal(describeEngineError({ status: 400, detail: "Start way not in ways", code: null }), "Start way not in ways (400)")
+    assert.equal(describeEngineError({ status: 500, detail: "Something new", code: "from_a_later_engine" }), "Something new (500)")
+    // no status: the network, or something that is not an answer of a server
+    assert.equal(describeEngineError({ status: 0, detail: "Could not reach Overpass (timeout). Check your connection.", code: "overpass_unreachable" }), "Could not reach Overpass (timeout). Check your connection.")
 })

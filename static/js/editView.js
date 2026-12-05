@@ -5,6 +5,7 @@ import { describeError } from "./api.js"
 import { removeDraft } from "./core/drafts.js"
 import { waysEntry } from "./core/history.js"
 import { describeDataAge, escapeHtml, formatSavedAt } from "./core/text.js"
+import { SEVERITY_HIGH, SEVERITY_LOW, SEVERITY_UNCHANGED, WARNING_STOPS_FAR_AWAY, WARNING_STOPS_NOT_REACHED, WARNING_WAYS_NOT_USED } from "./engine/codes.js"
 import { refreshMapData } from "./downloadTriggers.js"
 import { onDraftSaveFailure, saveCurrentDraft } from "./draftSaver.js"
 import { loadRelation } from "./loadView.js"
@@ -138,14 +139,14 @@ const processRouteWarnings = (data) => {
     for (const warning of data.warnings) {
         const severityLevel = warning.severity
         const severityText = {
-            0: "LOW",
-            1: "HIGH",
-            10: "UNCHANGED",
+            [SEVERITY_LOW]: "LOW",
+            [SEVERITY_HIGH]: "HIGH",
+            [SEVERITY_UNCHANGED]: "UNCHANGED",
         }[severityLevel]
 
         highestSeverityLevel = Math.max(highestSeverityLevel, severityLevel)
 
-        if (warning.message === "Some ways are not used") {
+        if (warning.code === WARNING_WAYS_NOT_USED) {
             const child = createElementFromHTML(`
             <div class="warning warning-${severityText}">
                 <div class="warning-message">${escapeHtml(warning.message)}</div>
@@ -168,7 +169,7 @@ const processRouteWarnings = (data) => {
             }
 
             editWarnings.appendChild(child)
-        } else if (warning.message === "Some stops are far away" || warning.message === "Some stops are not reached") {
+        } else if (warning.code === WARNING_STOPS_FAR_AWAY || warning.code === WARNING_STOPS_NOT_REACHED) {
             const child = createElementFromHTML(`
             <div class="warning warning-${severityText}">
                 <div class="warning-message">${escapeHtml(warning.message)}</div>
@@ -205,7 +206,7 @@ const processRouteWarnings = (data) => {
     // after signing in to upload: straight on to the summary, if the route allows
     const submitWanted = takeSubmitWish()
 
-    if (highestSeverityLevel === 0) {
+    if (highestSeverityLevel === SEVERITY_LOW) {
         editSubmitBtn.classList.remove("d-none")
         if (submitWanted) switchView("submit")
     }
@@ -218,7 +219,7 @@ session.on("route", ({ route, error }) => {
     if (error) {
         console.error(error)
         processRouteWarnings({
-            warnings: [{ severity: 1, message: `Route calculation failed: ${describeError(error)}`, extra: [] }],
+            warnings: [{ severity: SEVERITY_HIGH, code: "calculation_failed", message: `Route calculation failed: ${describeError(error)}`, extra: [] }],
         })
     } else if (route) processRouteWarnings(route)
     else {

@@ -26,7 +26,7 @@ Status: early. Loading, editing, route calculation and `.osc` export are checked
 
 Everything that is not user interface is in [static/js/engine](static/js/engine): about 3,000 lines of JavaScript modules, under 40 kB compressed, with nothing to download besides. The original's scientific dependencies (scikit-learn, SciPy, NumPy, networkx, rapidfuzz, rtree) are replaced by small implementations of the few operations that were used: nearest-neighbour search, assignment, connected components and fuzzy name matching.
 
-The engine needs nothing from the browser except `fetch()`, so it also runs under Node (and Deno or Bun), for scripts, checks or a service of your own:
+The engine uses nothing that only a browser has. Besides `fetch()` it relies on a few things that browsers and current server runtimes share (`URL`, `AbortSignal.timeout`, `crypto.getRandomValues`, `structuredClone`, `performance.now`), so it also runs under Node 22 or later (and Deno or Bun), for scripts, checks or a service of your own:
 
 ```js
 import { buildCalcInput } from "./static/js/engine/calcInput.js"
@@ -52,7 +52,7 @@ console.log(route.warnings)
 const osmChange = await engine.call("download_osm_change", { relationId: 4748655, route })
 ```
 
-The methods are `configure`, `query`, `calc_route`, `download_osm_change` and `upload_osm`; [engine.js](static/js/engine/engine.js) describes each. They take and return plain JSON data. `createEngine({ transport })` replaces the network, which is how the tests run it on recorded and made-up data. The parts can be used on their own too: [route.js](static/js/engine/route.js) is the path search, [stops.js](static/js/engine/stops.js) pairs stops with platforms, [relationBuilder.js](static/js/engine/relationBuilder.js) builds the member list and the osmChange.
+The methods are `configure`, `query`, `calc_route`, `download_osm_change` and `upload_osm`; [engine.js](static/js/engine/engine.js) describes each. They take and return plain JSON data. Every warning on a calculated route has a `code` that says which warning it is, and so have the errors a caller may want to tell apart; [codes.js](static/js/engine/codes.js) lists them. The texts are English and for people: tell cases apart by the code. `createEngine({ transport })` replaces the network, which is how the tests run it on recorded and made-up data. The parts can be used on their own too: [route.js](static/js/engine/route.js) is the path search, [stops.js](static/js/engine/stops.js) pairs stops with platforms, [relationBuilder.js](static/js/engine/relationBuilder.js) builds the member list and the osmChange.
 
 ## Run it locally
 
@@ -166,9 +166,9 @@ node tests/parity/run.mjs replay tests/out/reference.json  # the results to comp
 
 `record` queries real servers for the routes listed in [tests/parity/scenarios.mjs](tests/parity/scenarios.mjs). Each route is loaded, calculated, exported, shortened so that a way has to be split, exported again, and extended with a newly downloaded area. `replay` runs the same steps on the recordings. Store its results as the reference when the engine is in a state you trust; `npm test` then reports any step whose result changes.
 
-### Parity with the original
+### Where the stored results come from
 
-At the time of the rewrite the engine, then still using the original's merging and set order, matched the original server's Python code on every step of all six routes, up to the last digit of floating point numbers. With the differences above, one result changed: at a transit centre where two bays fit a stop position equally well, the stop position is paired with the other bay.
+The stored results are this engine's own output at a moment it was trusted, so the test catches change, not error. They began as a match with the original: at the time of the rewrite the engine, then still using the original's merging and set order, matched the original server's Python code on every step of all six routes, up to the last digit of floating point numbers. With the differences above, one result changed: at a transit centre where two bays fit a stop position equally well, the stop position is paired with the other bay. Since then the results have been stored again whenever the engine's output changed on purpose (for example when warnings got their codes).
 
 ## Licence
 
