@@ -204,14 +204,26 @@ export const assignMembers = (collections, relation) => {
 
     const memberKey = (member) => `${member.type}/${elementId(member.ref)}`
 
+    const memberKeys = new Set(relation.members.map(memberKey))
+
     // 1 pass: assign platform as a member for any platform
     for (const member of relation.members) {
         const key = memberKey(member)
+        const uses = platformUse.get(key) ?? 0
+        if (uses === 0) continue
 
-        // != 1 because platforms should not be reused by multiple collections
-        if (platformUse.get(key) !== 1) continue
+        let i
+        if (uses === 1) i = result.findIndex((c) => c.platform && typedId(c.platform) === key)
+        else {
+            // The platform is in several collections, one for each stop
+            // position it is paired with (a platform between two tracks). The
+            // relation says which one it means when it has that stop position
+            // as a member too. When it does not, there is no telling.
+            const meant = result.flatMap((c, j) => (c.platform && typedId(c.platform) === key && c.stop && memberKeys.has(typedId(c.stop)) ? [j] : []))
+            if (meant.length !== 1) continue
+            i = meant[0]
+        }
 
-        const i = result.findIndex((c) => c.platform && typedId(c.platform) === key)
         if (i !== -1) {
             const collection = result[i]
             result[i] = {

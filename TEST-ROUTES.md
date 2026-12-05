@@ -14,7 +14,7 @@ The stop pins on the map show the vehicle of the route. These three are small an
 |---|---|---|---|---|
 | 6752443 | bus 33 | Discovery Park → Downtown Seattle | 118 | 32 |
 | 6802120 | trolleybus 10 | to Downtown Seattle | 49 | 13 |
-| 4748655 | tram (South Lake Union Streetcar) | Pacific Place → Fairview & Campus Drive | 3 | 6 |
+| 4748655 | tram (South Lake Union Streetcar) | Pacific Place → Fairview & Campus Drive | 3 | 9 |
 
 More trolleybuses: 6802021 (route 3, Madrona → Downtown Seattle; 81 pieces, 21 stops). More trams: the two Berlin M4 routes below.
 
