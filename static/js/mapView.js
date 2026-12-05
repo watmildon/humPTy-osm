@@ -228,6 +228,9 @@ const routeLayer = (step) => `route-${step}`
 
 let dashStep = 0
 const showDashStep = (step) => {
+    // After the graphics context is lost the layers are gone for a while, and
+    // they come back as they were, so the step must not move on without them.
+    if (!map.getLayer(routeLayer(dashStep))) return
     map.setPaintProperty(routeLayer(dashStep), "line-opacity", 0)
     dashStep = step
     map.setPaintProperty(routeLayer(dashStep), "line-opacity", ROUTE_OPACITY)
