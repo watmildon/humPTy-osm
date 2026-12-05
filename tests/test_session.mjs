@@ -5,31 +5,7 @@ import { test } from "node:test"
 
 import { endpointEntry, stopEntry, waysEntry } from "../static/js/core/history.js"
 import { createSession } from "../static/js/core/session.js"
-
-const latLngOf = (node) => [47.6 + node * 0.001, -122.4]
-const piece = (id, nodes, member = false) => ({ id, nodes, latLngs: nodes.map(latLngOf), midpoint: latLngOf(nodes[0]), member, connectedTo: [] })
-const platform = (id, member) => ({ platform: { type: "node", id, member, latLng: latLngOf(id), name: `Stop ${id}` }, stop: null })
-
-// A result of the engine's query. Ways 1 to 3 and stops 101 and 102 are on
-// the route as it is on OpenStreetMap; way 4 and stop 103 are not. Way 3 has
-// a short first segment (nodes 3 to 4) and a long second one (4 to 6).
-const result = ({ pieces, stops, start = "1", stop = "3", ...more } = {}) => {
-    pieces ??= [piece("1", [1, 2], true), piece("2", [2, 3], true), piece("3", [3, 4, 6], true), piece("4", [6, 7])]
-    const ways = Object.fromEntries(pieces.map((p) => [p.id, p]))
-    return {
-        ways,
-        busStops: stops ?? [platform(101, true), platform(102, true), platform(103, false)],
-        startWay: ways[start],
-        stopWay: ways[stop],
-        tags: { type: "route", route: "bus" },
-        nameOrRef: "Line 5",
-        relationVersion: 7,
-        downloadHistory: { session: "a", history: [[1]] },
-        downloadTriggers: { 4: ["cell"] },
-        bounds: {},
-        ...more,
-    }
-}
+import { piece, platform, result } from "./support/session_data.mjs"
 
 const opened = (data = result()) => {
     const session = createSession()
@@ -64,7 +40,7 @@ test("loading a relation takes in the result as it is on OpenStreetMap", () => {
 
     assert.equal(session.relationId, 5)
     assert.equal(session.ways, data.ways)
-    assert.equal(session.stops, data.busStops)
+    assert.deepEqual(session.stops, data.busStops)
     assert.equal(session.startWay, data.ways["1"])
     assert.equal(session.stopWay, data.ways["3"])
     assert.deepEqual(session.tags, { type: "route", route: "bus" })
@@ -90,8 +66,8 @@ test("a change is applied, can be undone and redone, and is announced", () => {
     assert.equal(session.ways["4"].member, true)
     assert.equal(session.edited, true)
     assert.equal(session.undoLabel, "Add way")
-    assert.deepEqual(names(), ["history", "edit"])
-    assert.equal(events[1][1].changes, changes)
+    assert.deepEqual(names(), ["history", "route", "edit"])
+    assert.equal(events[2][1].changes, changes)
 
     assert.deepEqual(session.undo().ways, [["4", false]])
     assert.equal(session.ways["4"].member, false)
@@ -212,9 +188,9 @@ test("a draft holds the choices, and restores them on fresh data", () => {
     const { session } = opened()
     assert.equal(session.toDraft(), null, "nothing to keep before a change")
 
-    session.commit(waysEntry("Remove way", [session.ways["2"]], false))
-    session.commit(stopEntry("Add stop", session.stops[2], true))
     session.commit(endpointEntry("Set end", "stop", session.stopWay, session.ways["2"]))
+    session.commit(waysEntry("Remove way", [session.ways["3"]], false))
+    session.commit(stopEntry("Add stop", session.stops[2], true))
 
     const { draft, history } = session.toDraft()
     assert.deepEqual(
@@ -224,15 +200,15 @@ test("a draft holds the choices, and restores them on fresh data", () => {
             nameOrRef: "Line 5",
             relationVersion: 7,
             downloadHistory: { session: "a", history: [[1]] },
-            ways: { 1: true, 2: false, 3: true, 4: false },
+            ways: { 1: true, 2: true, 3: false, 4: false },
             nodes: undefined,
             stops: ["node,101", "node,102", "node,103"],
             startWay: "1",
             stopWay: "2",
         },
     )
-    assert.deepEqual(Object.keys(draft.nodes).sort(), ["1", "2", "3"], "nodes of the ways in use, to find them again")
-    assert.deepEqual(history.undo.map((entry) => entry.label), ["Remove way", "Add stop", "Set end"])
+    assert.deepEqual(Object.keys(draft.nodes).sort(), ["1", "2"], "nodes of the ways in use, to find them again")
+    assert.deepEqual(history.undo.map((entry) => entry.label), ["Set end", "Remove way", "Add stop"])
 
     // a new page: the relation is downloaded again (as a merge of the same
     // map cells) and the draft is put back on it
@@ -245,11 +221,14 @@ test("a draft holds the choices, and restores them on fresh data", () => {
     assert.deepEqual(choices(restored), choices(session))
     assert.equal(restored.edited, true)
     assert.equal(restored.baseVersion, 7, "the version the draft started from, not the current one")
-    assert.equal(restored.undoLabel, "Set end")
+    assert.equal(restored.undoLabel, "Add stop")
     assert.deepEqual({ merge: events[0].merge, endpointsMoved: events[0].endpointsMoved, hasDraft: events[0].draft !== null }, { merge: false, endpointsMoved: true, hasDraft: true })
 
     restored.undo()
+    restored.undo()
+    restored.undo()
     assert.equal(restored.stopWay.id, "3")
+    assert.equal(restored.ways["3"].member, true)
 })
 
 test("a draft whose end way is gone falls back to the end on OpenStreetMap", () => {
@@ -266,28 +245,227 @@ test("a draft whose end way is gone falls back to the end on OpenStreetMap", () 
     assert.equal(restored.startWay.id, "1")
 })
 
-test("the calculated route is kept and announced, also when there is none", () => {
+test("a route is taken for the revision it was asked for, and announced", () => {
     const { session, events } = opened()
     events.length = 0
     const route = { latLngs: [], warnings: [] }
 
-    session.setRoute(route)
+    assert.equal(session.setRoute(session.revision, route), true)
     assert.equal(session.route, route)
 
     const error = new Error("timed out")
-    session.setRoute(null, error)
+    assert.equal(session.setRoute(session.revision, null, error), true)
     assert.equal(session.route, null)
 
     assert.deepEqual(events, [
-        ["route", { route, error: null }],
-        ["route", { route: null, error }],
+        ["route", { route, error: null, pending: false }],
+        ["route", { route: null, error, pending: false }],
     ])
+})
+
+test("every change drops the route, and a route asked for before the change is refused", () => {
+    const { session, events } = opened()
+    const asked = session.revision
+    session.setRoute(asked, { latLngs: [] })
+    events.length = 0
+
+    session.commit(waysEntry("Add way", [session.ways["4"]], true))
+
+    assert.equal(session.route, null, "the route of the ways before the change is gone at once")
+    assert.deepEqual(events[1], ["route", { route: null, error: null, pending: true }])
+    assert.equal(events.at(-1)[0], "edit", "and the change is announced after that")
+
+    // the calculation that was running comes back
+    assert.equal(session.setRoute(asked, { latLngs: [[1, 1]] }), false)
+    assert.equal(session.route, null)
+
+    // undo, redo and taking in more map count as changes too
+    for (const change of [() => session.undo(), () => session.redo(), () => session.load(result({ fetchMerge: true }))]) {
+        const before = session.revision
+        session.setRoute(before, { latLngs: [] })
+        change()
+        assert.equal(session.route, null)
+        assert.equal(session.setRoute(before, { latLngs: [] }), false)
+    }
+})
+
+test("a route asked for before the relation was closed or loaded again is refused", () => {
+    const { session } = opened()
+    const asked = session.revision
+
+    session.clear()
+    session.open(5)
+    session.load(result())
+
+    assert.equal(session.setRoute(asked, { latLngs: [] }), false, "the same relation id, but not the same data")
+    assert.equal(session.route, null)
+    assert.equal(session.setRoute(session.revision, { latLngs: [] }), true)
+})
+
+test("opening and closing a relation start a new epoch; changes and more map do not", () => {
+    const session = createSession()
+    const epochs = [session.epoch]
+
+    session.open(5)
+    epochs.push(session.epoch)
+    session.load(result())
+    session.commit(waysEntry("Add way", [session.ways["4"]], true))
+    session.load(result({ fetchMerge: true }))
+    epochs.push(session.epoch)
+    session.clear()
+    epochs.push(session.epoch)
+
+    assert.equal(epochs[1], epochs[0] + 1)
+    assert.equal(epochs[2], epochs[1])
+    assert.equal(epochs[3], epochs[2] + 1)
+})
+
+test("the calculation input is built from the session, or there is none", () => {
+    const session = createSession()
+    assert.equal(session.calcInput(), null)
+
+    session.open(5)
+    session.load(result())
+    const input = session.calcInput()
+
+    assert.equal(input.relationId, 5)
+    assert.equal(input.startWay, "1")
+    assert.equal(input.stopWay, "3")
+    assert.deepEqual(Object.keys(input.ways), ["1", "2", "3"])
+    assert.deepEqual(input.busStops.map((c) => c.platform.id), [101, 102])
+    assert.deepEqual(input.tags, { type: "route", route: "bus" })
+
+    // a relation with no ways has nothing to calculate from
+    session.load(result({ pieces: [], stops: [] }))
+    assert.equal(session.calcInput(), null)
+})
+
+test("a stop on the route stays on it when more map groups it differently", () => {
+    const position = (id, member) => ({ type: "node", id, member, latLng: [47.6, -122.4], name: `Stop ${id}` })
+    // stop position 201 stands alone at the edge of the map, and is on the route
+    const { session } = opened(result({ stops: [platform(101, true), { platform: null, stop: position(201, true) }] }))
+    session.commit(stopEntry("Remove stop", session.stops[0], false))
+
+    // more map brings its platform, and the engine pairs the two
+    const paired = { platform: { type: "way", id: 301, member: false, latLng: [47.6, -122.4], name: "Stop 201" }, stop: position(201, true) }
+    session.load(result({ stops: [platform(101, true), paired], fetchMerge: true }))
+
+    assert.deepEqual(session.stops.map((c) => (c.platform ?? c.stop).member), [false, true])
+    assert.equal(session.stops[1].platform.member, true)
+    assert.deepEqual(session.toDraft().draft.stops, ["way,301"])
+})
+
+test("a change to a stop can be undone after the stop was grouped differently", () => {
+    const position = (id, member) => ({ type: "node", id, member, latLng: [47.6, -122.4], name: `Stop ${id}` })
+    const { session } = opened(result({ stops: [platform(101, true), { platform: null, stop: position(201, false) }] }))
+    session.commit(stopEntry("Add stop", session.stops[1], true))
+
+    const paired = { platform: { type: "way", id: 301, member: false, latLng: [47.6, -122.4], name: "Stop 201" }, stop: position(201, false) }
+    session.load(result({ stops: [platform(101, true), paired], fetchMerge: true }))
+    assert.equal(session.stops[1].platform.member, true)
+
+    const changes = session.undo()
+    assert.deepEqual(changes.stops, [[1, false]])
+    assert.equal(session.stops[1].platform.member, false)
+    assert.equal(session.stops[1].stop.member, false)
+})
+
+// Two platforms served from one stop position: the engine returns a
+// collection for each, and both hold the same object for the stop position.
+const sharedStopPosition = () => {
+    const position = { type: "node", id: 500, member: null, latLng: [47.6, -122.4], name: "Transit Center" }
+    const bay = (id) => ({ platform: { type: "node", id, member: null, latLng: [47.6, -122.4], name: `Bay ${id}` }, stop: position })
+    return [platform(101, true), bay(601), bay(602)]
+}
+
+test("adding one of two platforms that share a stop position leaves the other off the route", () => {
+    const { session } = opened(result({ stops: sharedStopPosition() }))
+
+    session.commit(stopEntry("Add stop", session.stops[1], true))
+
+    assert.deepEqual(session.stops.map((c) => [c.platform.member, c.stop?.member]), [[true, undefined], [true, true], [null, null]])
+
+    // what the calculation gets: whole collections, each wholly on the route
+    const input = session.calcInput()
+    assert.deepEqual(input.busStops.map((c) => c.platform.id), [101, 601])
+    assert.ok(input.busStops.every((c) => (!c.platform || c.platform.member) && (!c.stop || c.stop.member)))
+
+    session.undo()
+    assert.deepEqual(session.calcInput().busStops.map((c) => c.platform.id), [101])
+})
+
+test("platforms that share a stop position stay apart through more map and a draft", () => {
+    const { session } = opened(result({ stops: sharedStopPosition() }))
+    session.commit(stopEntry("Add stop", session.stops[1], true))
+    const { draft } = session.toDraft()
+    assert.deepEqual(draft.stops, ["node,101", "node,601"])
+
+    session.load(result({ stops: sharedStopPosition(), fetchMerge: true }))
+    assert.deepEqual(session.stops.map((c) => Boolean(c.platform.member)), [true, true, false])
+
+    const restored = createSession()
+    restored.open(5)
+    restored.load(result({ stops: sharedStopPosition(), fetchMerge: true }), draft)
+    assert.deepEqual(restored.stops.map((c) => Boolean(c.platform.member)), [true, true, false])
+    assert.deepEqual(restored.stops.map((c) => Boolean(c.stop?.member)), [false, true, false])
+})
+
+test("the result of the query is left as it was", () => {
+    const data = result({ stops: sharedStopPosition() })
+    const { session } = opened(data)
+
+    session.commit(stopEntry("Add stop", session.stops[1], true))
+
+    assert.equal(data.busStops[1].platform.member, null)
+    assert.equal(data.busStops[1].stop.member, null)
+    assert.equal(data.busStops[1].stop, data.busStops[2].stop)
+    assert.notEqual(session.stops[1].stop, session.stops[2].stop)
+})
+
+test("an end way that was deleted on OpenStreetMap moves to where the relation ends there", () => {
+    const { session } = opened()
+    session.commit(endpointEntry("Set end", "stop", session.stopWay, session.ways["2"]))
+    session.commit(waysEntry("Remove way", [session.ways["3"]], false))
+
+    // refreshed: way 2 is gone, and the relation on OpenStreetMap ends on way 3
+    session.load(result({ pieces: [piece("1", [1, 2], true), piece("3", [3, 4, 6], true), piece("4", [6, 7])], fetchMerge: true }))
+
+    assert.equal(session.stopWay.id, "3")
+    assert.equal(session.stopWay, session.ways["3"])
+    assert.equal(session.ways["3"].member, true, "the last way is on the route, though the user had taken it off")
+    assert.equal(session.startWay.id, "1")
+    assert.notEqual(session.calcInput(), null)
+})
+
+test("the first and the last way are on the route after a draft is restored", () => {
+    const { session } = opened()
+    session.commit(endpointEntry("Set end", "stop", session.stopWay, session.ways["2"]))
+    session.commit(waysEntry("Remove way", [session.ways["3"]], false))
+    const { draft } = session.toDraft()
+
+    const restored = createSession()
+    restored.open(5)
+    // way 2 no longer exists: the end falls back to way 3, which the draft has off the route
+    restored.load(result({ pieces: [piece("1", [1, 2], true), piece("3", [3, 4, 6], true), piece("4", [6, 7])], fetchMerge: true }), draft)
+
+    assert.equal(restored.stopWay.id, "3")
+    assert.equal(restored.ways["3"].member, true)
+})
+
+test("the ends of the route are the loaded way objects, also when the result has copies of them", () => {
+    const data = result()
+    data.startWay = { ...data.startWay }
+    data.stopWay = { ...data.stopWay }
+    const { session } = opened(data)
+
+    assert.equal(session.startWay, data.ways["1"])
+    assert.equal(session.stopWay, data.ways["3"])
 })
 
 test("closing the relation empties the session", () => {
     const { session, events, names } = opened()
     session.commit(waysEntry("Add way", [session.ways["4"]], true))
-    session.setRoute({ latLngs: [] })
+    session.setRoute(session.revision, { latLngs: [] })
     events.length = 0
 
     session.clear()
@@ -299,7 +477,8 @@ test("closing the relation empties the session", () => {
     assert.equal(session.edited, false)
     assert.equal(session.undoLabel, null)
     assert.equal(session.toDraft(), null)
-    assert.deepEqual(names(), ["history", "clear"])
+    assert.deepEqual(names(), ["history", "route", "clear"])
+    assert.deepEqual(events[1][1], { route: null, error: null, pending: false }, "no new route is coming")
 
     // a change that arrives late does nothing
     assert.equal(session.undo(), null)
@@ -310,9 +489,9 @@ test("a listener can be removed again", () => {
     let calls = 0
     const remove = session.on("route", () => calls++)
 
-    session.setRoute(null)
+    session.setRoute(session.revision, null)
     remove()
-    session.setRoute(null)
+    session.setRoute(session.revision, null)
 
     assert.equal(calls, 1)
 })

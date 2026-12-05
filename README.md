@@ -104,7 +104,7 @@ Things to know:
 |---|---|
 | `index.html`, `config.js` | The page and its configuration |
 | `static/js/` | The page's scripts: what is on screen. Each part of the editor (the ways, the stops, the ends of the route, the route line, the panel, undo, the downloads) reads the one editing session and listens for its events; none imports another, and `app.js` loads them all. Only `map.js` and `mapView.js` touch the map library: the first sets up the map, the second draws on it and handles clicks |
-| `static/js/core/` | Page logic that needs no page, so it also runs (and is tested) under Node. `session.js` is the editing session: the relation that is open, the map data loaded for it, the user's changes and the calculated route. With it: undo history, drafts, carrying a selection over when ways are cut differently, which ways and stops to show, text for the page |
+| `static/js/core/` | Page logic that needs no page, so it also runs (and is tested) under Node. `session.js` is the editing session: the relation that is open, the map data loaded for it, the user's changes and the calculated route. With it: the two queues (calculating the route after every change, downloading map), undo history, drafts, carrying a selection over when ways are cut differently, which ways and stops to show, text for the page |
 | `static/js/engine/` | The engine. `engine.js` is the entry point |
 | `tests/` | Tests |
 | `tools/serve.mjs` | A static file server for development |
@@ -140,6 +140,7 @@ node tests/browser_smoke.mjs --postpass   # the same, downloading with Postpass
 | `test_history.mjs` | Undo and redo, also when ways are cut differently in between, and the draft that keeps them (page code) |
 | `test_way_pieces.mjs` | Carrying the selection over when ways are cut differently (page code) |
 | `test_session.mjs` | The editing session: loading, more map, changes, undo, drafts, and the events the page listens to (page code) |
+| `test_queues.mjs` | Calculating the route and downloading map with answers arriving late or out of order: a route is only kept for what is on the screen, and a refresh and a download cannot overwrite each other (page code) |
 | `test_calc_input.mjs` | Building the route calculation request from the loaded ways and stops |
 | `test_stop_members.mjs` | Which stops are on the route, and putting that back after a download (page code) |
 | `test_visibility.mjs` | Which ways and stops are shown on the map (page code) |

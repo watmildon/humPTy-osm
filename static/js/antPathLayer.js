@@ -2,4 +2,9 @@
 import { showRoute } from "./mapView.js"
 import { session } from "./session.js"
 
-session.on("route", ({ route }) => showRoute(route ? route.latLngs : null))
+// While a new route is being calculated the old line stays, so that it does
+// not flicker with every change.
+session.on("route", ({ route, pending }) => {
+    if (route) showRoute(route.latLngs)
+    else if (!pending) showRoute(null)
+})

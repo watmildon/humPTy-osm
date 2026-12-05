@@ -14,7 +14,7 @@
 //
 // Ways are kept with their nodes, as the pieces of a way can be cut differently
 // by the time the entry is undone (see wayPieces.js).
-import { isStopMember as isMember, stopKey } from "./stops.js"
+import { isStopMember as isMember, stopKey, stopKeys } from "./stops.js"
 import { findPiece, findPieces } from "./wayPieces.js"
 
 export const HISTORY_LIMIT = 100
@@ -75,11 +75,14 @@ export const resolveEntry = (entry, direction, state) => {
         result.points.push(...piece.latLngs)
     }
 
+    // A stop is found by any of its elements: it may be grouped differently
+    // by now (see stops.js).
     for (const item of entry.stops ?? []) {
-        const index = state.stops.findIndex((collection) => stopKey(collection) === item.key)
-        if (index === -1 || isMember(state.stops[index]) === item[side]) continue
-        result.stops.push([index, item[side]])
-        result.points.push((state.stops[index].platform ?? state.stops[index].stop).latLng)
+        for (const [index, collection] of state.stops.entries()) {
+            if (!stopKeys(collection).includes(item.key) || isMember(collection) === item[side]) continue
+            result.stops.push([index, item[side]])
+            result.points.push((collection.platform ?? collection.stop).latLng)
+        }
     }
 
     return result

@@ -5,6 +5,7 @@ import { getAccessToken, login, loginAvailable } from "./auth.js"
 import { listDrafts, loadDraft, removeDraft, saveDraft } from "./core/drafts.js"
 import { waysEntry } from "./core/history.js"
 import { describeDataAge, escapeHtml, getBusCollectionName, styleStopName } from "./core/text.js"
+import { refreshMapData } from "./downloadTriggers.js"
 import { showOnMap } from "./map.js"
 import { showMessage } from "./messageBox.js"
 import { session } from "./session.js"
@@ -395,18 +396,7 @@ editRefreshBtn.onclick = () => {
     const defaultInnerText = editRefreshBtn.innerText
     editRefreshBtn.innerText = "Refreshing..."
 
-    const refreshRelationId = session.relationId
-
-    call("query", {
-        relationId: refreshRelationId,
-        downloadHistory: session.downloadHistory,
-        downloadTargets: [],
-        reload: true,
-    })
-        .then((data) => {
-            // ignore the answer if the relation was closed in the meantime
-            if (session.relationId === refreshRelationId) session.load(data)
-        })
+    refreshMapData()
         .catch((error) => {
             console.error(error)
             showMessage("danger", "Refreshing the map data failed", escapeHtml(describeError(error)))
@@ -478,16 +468,24 @@ sumitBackBtn.onclick = () => {
     switchView("edit")
 }
 
-// A route was calculated, or could not be. (No route and no error: there was
-// nothing to calculate from, and the panel stays as it is.)
+// A route was calculated, or could not be, or the one there was has gone
+// because something changed. Only a route of what is on the screen can be
+// finished and uploaded.
 session.on("route", ({ route, error }) => {
-    if (error)
+    if (error) {
+        console.error(error)
         processRouteWarnings({
             warnings: [{ severity: 1, message: `Route calculation failed: ${describeError(error)}`, extra: [] }],
         })
-    else if (route) {
+    } else if (route) {
         processRouteWarnings(route)
         processRouteStops(route)
+    } else {
+        if (activeView === "submit") switchView("edit")
+        editSubmitBtn.classList.add("d-none")
+
+        // the warnings shown are about the route that has gone
+        for (const button of editWarnings.querySelectorAll("button")) button.disabled = true
     }
 })
 
@@ -529,6 +527,9 @@ submitUploadBtn.onclick = () => {
         return
     }
 
+    // no route of what is on the screen: nothing to upload
+    if (!session.route) return
+
     submitUploadBtn.disabled = true
 
     const uploadRelationId = session.relationId
@@ -564,6 +565,8 @@ submitUploadBtn.onclick = () => {
 }
 
 submitDownloadBtn.onclick = () => {
+    if (!session.route) return
+
     submitDownloadBtn.disabled = true
 
     const downloadRelationId = session.relationId

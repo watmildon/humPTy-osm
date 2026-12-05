@@ -15,9 +15,23 @@
 //   edit     a change by the user was applied, undone or redone
 //            { changes }   as returned by resolveEntry (history.js)
 //   route    the calculated route changed
-//            { route, error }   route is null when there is none; error is
-//            set when the calculation failed
+//            { route, error, pending }   route is null when there is none;
+//            error is set when the calculation failed; pending says that the
+//            route was dropped because something changed, and a new one is
+//            being calculated
 //   history  what can be undone or redone changed
+//
+// Answers that come late. Calculating a route and downloading map take time,
+// and by the time the answer arrives the session may have moved on. Two
+// counters say whether it has:
+//
+//   revision  goes up with every change to what the route is calculated from.
+//             A route is only accepted for the revision it was asked for, and
+//             every change drops the route there is: while the session has a
+//             route, it is the route of what is on the screen.
+//   epoch     goes up when a relation is opened or closed. Map data is only
+//             taken in during the epoch it was asked for.
+import { buildCalcInput } from "../engine/calcInput.js"
 import { createHistory, isEmptyEntry, resolveEntry } from "./history.js"
 import { setStopMembers, stopMemberKeys } from "./stops.js"
 import { carryOverMembership, findPiece, piecesForDraft, piecesFromDraft } from "./wayPieces.js"
@@ -49,7 +63,17 @@ export const createSession = () => {
     // the route calculated from the above
     let route = null
 
+    let revision = 0
+    let epoch = 0
+
     const history = createHistory({ onChange: () => emit("history") })
+
+    // What the route was calculated from has changed: the route goes. Called
+    // before the change itself is announced.
+    const dropRoute = (pending) => {
+        route = null
+        emit("route", { route: null, error: null, pending })
+    }
 
     const apply = (entry, direction) => {
         if (!ways || !stops) return null
@@ -68,6 +92,8 @@ export const createSession = () => {
         for (const [id, member] of changes.ways) ways[id].member = member
 
         edited = true
+        revision++
+        dropRoute(true)
         emit("edit", { changes })
         return changes
     }
@@ -116,9 +142,16 @@ export const createSession = () => {
         get route() {
             return route
         },
+        get revision() {
+            return revision
+        },
+        get epoch() {
+            return epoch
+        },
 
         // The relation that is being loaded. Its data follows with load().
         open(id) {
+            epoch++
             relationId = id
         },
 
@@ -146,22 +179,24 @@ export const createSession = () => {
             tags = data.tags
 
             // The start and the end of the route. One whose piece is gone
-            // moves to the new piece covering most of it.
-            let endpointsMoved = true
+            // moves to the new piece covering most of it, and when there is
+            // none (the way was deleted on OpenStreetMap), to where the
+            // relation starts or ends there.
+            const loaded = (way) => (way ? (data.ways[way.id] ?? way) : null)
+            const before = [startWay?.id, stopWay?.id]
             if (draft) {
                 const savedPiece = (id) => (id ? findPiece({ id, nodes: draft.nodes?.[id] }, data.ways) : null)
-                startWay = savedPiece(draft.startWay) ?? data.startWay
-                stopWay = savedPiece(draft.stopWay) ?? data.stopWay
+                startWay = savedPiece(draft.startWay) ?? loaded(data.startWay)
+                stopWay = savedPiece(draft.stopWay) ?? loaded(data.stopWay)
             } else if (merge) {
-                const carried = (way) => (way ? (data.ways[way.id] ?? findPiece(way, data.ways)) : way)
-                const before = [startWay?.id, stopWay?.id]
-                startWay = carried(startWay)
-                stopWay = carried(stopWay)
-                endpointsMoved = before[0] !== startWay?.id || before[1] !== stopWay?.id
+                const carried = (way) => (way ? (data.ways[way.id] ?? findPiece(way, data.ways)) : null)
+                startWay = carried(startWay) ?? loaded(data.startWay)
+                stopWay = carried(stopWay) ?? loaded(data.stopWay)
             } else {
-                startWay = data.startWay
-                stopWay = data.stopWay
+                startWay = loaded(data.startWay)
+                stopWay = loaded(data.stopWay)
             }
+            const endpointsMoved = !merge || before[0] !== startWay?.id || before[1] !== stopWay?.id
 
             // the ways
             if (draft || merge) {
@@ -170,16 +205,26 @@ export const createSession = () => {
                 carryOverMembership(previous, ways)
             } else ways = data.ways
 
-            // the stops
-            if (draft || merge) {
-                const members = draft ? draft.stops : stopMemberKeys(stops)
-                stops = data.busStops
-                setStopMembers(stops, members)
-            } else stops = data.busStops
+            // the first and the last way are on the route, whatever was carried over
+            for (const way of [startWay, stopWay]) if (way) way.member = true
+
+            // The stops. In the result, platforms that are served from the
+            // same stop position share the one object for it. Here every
+            // collection gets elements of its own, as each is on the route or
+            // not by itself: `member` is set on its elements.
+            const members = draft ? draft.stops : merge ? stopMemberKeys(stops) : null
+            stops = data.busStops.map((collection) => ({
+                ...collection,
+                platform: collection.platform ? { ...collection.platform } : collection.platform,
+                stop: collection.stop ? { ...collection.stop } : collection.stop,
+            }))
+            if (members) setStopMembers(stops, members)
 
             downloadHistory = data.downloadHistory
             downloadTriggers = data.downloadTriggers
 
+            revision++
+            dropRoute(true)
             emit("load", { data, draft, merge, endpointsMoved })
         },
 
@@ -196,9 +241,11 @@ export const createSession = () => {
             stopWay = null
             downloadHistory = null
             downloadTriggers = null
-            route = null
             history.clear()
 
+            epoch++
+            revision++
+            dropRoute(false)
             emit("clear")
         },
 
@@ -228,10 +275,21 @@ export const createSession = () => {
             return history.redoLabel
         },
 
-        // The result of a route calculation: the route, nothing, or an error.
-        setRoute(newRoute, error = null) {
+        // What calc_route needs to calculate the route as it is now, or null
+        // when there is nothing to calculate from.
+        calcInput() {
+            if (!startWay || !stopWay || !ways || !stops) return null
+            return buildCalcInput({ relationId, ways, busStops: stops, startWay: startWay.id, stopWay: stopWay.id, tags })
+        },
+
+        // The result of a calculation asked for at the given revision: the
+        // route, nothing, or an error. Returns false, and changes nothing,
+        // when the session has changed since.
+        setRoute(forRevision, newRoute, error = null) {
+            if (forRevision !== revision) return false
             route = newRoute
-            emit("route", { route, error })
+            emit("route", { route, error, pending: false })
+            return true
         },
 
         // What a draft keeps: the user's choices, not the map data. null when
