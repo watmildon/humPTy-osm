@@ -26,7 +26,7 @@ Status: early. Loading, editing, route calculation and `.osc` export are checked
 
 Everything that is not user interface is in [static/js/engine](static/js/engine): about 3,000 lines of JavaScript modules, under 40 kB compressed, with nothing to download besides. The original's scientific dependencies (scikit-learn, SciPy, NumPy, networkx, rapidfuzz, rtree) are replaced by small implementations of the few operations that were used: nearest-neighbour search, assignment, connected components and fuzzy name matching.
 
-The engine uses nothing that only a browser has. Besides `fetch()` it relies on a few things that browsers and current server runtimes share (`URL`, `AbortSignal.timeout`, `crypto.getRandomValues`, `structuredClone`, `performance.now`), so it also runs under Node 22 or later (and Deno or Bun), for scripts, checks or a service of your own:
+The engine uses nothing that only a browser has. Besides `fetch()` it relies on a few things that browsers and current server runtimes share (`URL`, `AbortSignal.timeout`, `crypto.getRandomValues`, `structuredClone`, `performance.now`), so it also runs under Node 24 or later (and Deno or Bun), for scripts, checks or a service of your own:
 
 ```js
 import { buildCalcInput } from "./static/js/engine/calcInput.js"
