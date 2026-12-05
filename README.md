@@ -124,8 +124,8 @@ The engine differs from the original on purpose in three places:
 ```
 npm test                                  # everything below, under Node
 npm run check                             # syntax, imports and layering of every script
-node tests/browser_smoke.mjs              # the whole page in headless Chrome or Edge
-node tests/browser_smoke.mjs --postpass   # the same, downloading with Postpass
+node tests/browser_smoke.mjs              # the whole page in headless Chrome or Edge, downloading with Postpass
+node tests/browser_smoke.mjs --overpass   # the same, downloading with Overpass
 ```
 
 `npm test` runs the files named `tests/test_*.mjs`:
@@ -153,7 +153,7 @@ node tests/browser_smoke.mjs --postpass   # the same, downloading with Postpass
 
 Both run on GitHub for every push and pull request, on Node 24. There is nothing to install.
 
-The browser smoke test talks to the real OpenStreetMap API and to the configured Overpass server, so it is run by hand.
+The browser smoke test talks to real servers, so it is run by hand: the OpenStreetMap API, and for the map data the Postpass server in `config.js`, which has been the steadier choice. With `--overpass` it uses Overpass instead: the servers the development server is given (see [Run it locally](#run-it-locally)), and otherwise the public one in `config.js`.
 
 ### Recorded routes
 

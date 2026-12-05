@@ -1,13 +1,19 @@
 // End-to-end smoke test in a real browser (headless Chrome or Edge), using the
 // DevTools protocol directly so that no test framework is needed.
 //
-//   node tests/browser_smoke.mjs [--postpass] [relation id] [screenshot path]
+//   node tests/browser_smoke.mjs [--overpass] [relation id] [screenshot path]
 //
 // It starts the development server, loads a relation, waits for the route to
-// be calculated, opens the summary and builds the .osc file. This talks to the
-// real OpenStreetMap API and to the configured Overpass server. With
-// --postpass it first sets "Download from" to Postpass in Settings, and talks
-// to the Postpass server in config.js instead of Overpass.
+// be calculated, opens the summary and builds the .osc file. This talks to
+// real servers: the OpenStreetMap API, and for the map data the Postpass
+// server in config.js. It first sets "Download from" to Postpass in Settings,
+// the way a visitor does. Postpass is the default here because it has been
+// the steadier of the two.
+//
+// With --overpass it leaves "Download from" as it is and uses the configured
+// Overpass servers: those the development server is given (OVERPASS_URL,
+// OVERPASS_SECONDARY_URL, or the files it reads in the repository root), and
+// otherwise the public one in config.js.
 //
 // SMOKE_SERVER_PORT and SMOKE_DEBUG_PORT change the two local ports it uses.
 
@@ -19,7 +25,7 @@ import { fileURLToPath } from "node:url"
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..")
 const args = process.argv.slice(2).filter((arg) => !arg.startsWith("--"))
-const usePostpass = process.argv.includes("--postpass")
+const usePostpass = !process.argv.includes("--overpass")
 const relationId = args[0] ?? "4748655"
 const screenshotPath = args[1]
 const serverPort = Number(process.env.SMOKE_SERVER_PORT ?? 8765)
