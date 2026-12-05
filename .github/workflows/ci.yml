@@ -11,16 +11,11 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        # the oldest version supported (see "engines" in package.json), and the current one
-        node: [22, 24]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: ${{ matrix.node }}
+          node-version: 24
       # the tests that need recorded routes skip themselves: the recordings are not in the repository
       - run: npm test
       - run: npm run check

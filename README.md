@@ -151,7 +151,7 @@ node tests/browser_smoke.mjs --postpass   # the same, downloading with Postpass
 
 `npm run check` covers what the tests cannot reach. The tests only load the modules that run under Node, so the check parses every script, makes sure every import names a file and an export that exist, and holds the layers apart: `engine/` imports nothing outside itself, `core/` only itself and the engine, both must load without a page, and no modules may import each other in a circle.
 
-Both run on GitHub for every push and pull request, on Node 22 (the oldest version supported) and 24. There is nothing to install.
+Both run on GitHub for every push and pull request, on Node 24. There is nothing to install.
 
 The browser smoke test talks to the real OpenStreetMap API and to the configured Overpass server, so it is run by hand.
 
