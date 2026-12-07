@@ -440,6 +440,32 @@ test("a split way whose tags changed on OpenStreetMap is split with its new tags
         ])
 })
 
+test("a relation that changed on OpenStreetMap since it was loaded is a conflict", async () => {
+    const definition = street()
+    const { engine, query } = await load(definition)
+    const route = await engine.call("calc_route", calcInput(1, query))
+    const change = { relationId: 1, route, tags: query.tags, relationVersion: query.relationVersion }
+
+    // as loaded: fine
+    assert.match(await engine.call("download_osm_change", change), /<relation id="1"[^>]* version="3"/)
+
+    // someone else adds a member
+    definition.relations[1].members.push(["way", 13, ""])
+    definition.relations[1].version = 4
+    engine.clearCaches()
+
+    for (const method of ["download_osm_change", "upload_osm"]) {
+        const { error } = await engine.dispatch(method, { ...change, accessToken: "token" })
+        assert.equal(error?.code, "relation_conflict", method)
+        assert.equal(error.status, 409)
+        assert.ok(error.detail.includes("Relation 1 was modified") && error.detail.includes("version 3, now 4"), error.detail)
+        assert.ok(!error.detail.includes("Refresh map data"), error.detail)
+    }
+
+    // without a version to compare with, the relation is taken as it is now
+    assert.match(await engine.call("download_osm_change", { relationId: 1, route, tags: query.tags }), /<relation id="1"[^>]* version="4"/)
+})
+
 test("incomplete pieces of a split way are refused", async () => {
     const { engine, query } = await load(longWay())
     const route = await engine.call("calc_route", calcInput(1, query, { deselect: new Set(["20_2_3", "20_3_3"]), stopWay: "20_1_3" }))

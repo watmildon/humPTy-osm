@@ -112,6 +112,7 @@ submitUploadBtn.onclick = () => {
         relationId: uploadRelationId,
         route: session.route,
         tags: session.tags,
+        relationVersion: session.baseVersion,
         accessToken: getAccessToken(),
     })
         .then((data) => {
@@ -149,6 +150,7 @@ submitDownloadBtn.onclick = () => {
         relationId: downloadRelationId,
         route: session.route,
         tags: session.tags,
+        relationVersion: session.baseVersion,
     })
         .then((osmChange) => {
             const a = document.createElement("a")

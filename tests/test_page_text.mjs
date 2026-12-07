@@ -105,6 +105,10 @@ test("an error of the engine is shown with what to do about it in this page", ()
         assert.ok(describeEngineError({ status: 0, detail: "No Postpass.", code }).includes('set "Download from" to Overpass in Settings'), code)
 
     assert.equal(
+        describeEngineError({ status: 409, detail: "Conflict: Relation 1 was modified.", code: "relation_conflict" }),
+        'Conflict: Relation 1 was modified. Uploading would replace what was changed there. Look at the relation on OpenStreetMap first. To go on with your route, go back and click "Refresh map data", then check the route there. (409)',
+    )
+    assert.equal(
         describeEngineError({ status: 409, detail: "Conflict: Way 20 was modified on OpenStreetMap after it was downloaded.", code: "way_conflict" }),
         'Conflict: Way 20 was modified on OpenStreetMap after it was downloaded. Go back and click "Refresh map data", then check the route there. (409)',
     )

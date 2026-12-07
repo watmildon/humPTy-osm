@@ -30,3 +30,5 @@ export const ERROR_POSTPASS_UNREACHABLE = "postpass_unreachable"
 export const ERROR_ROUTE_CANCELLED = "route_cancelled"
 // A way changed on OpenStreetMap after it was downloaded: download the map again.
 export const ERROR_WAY_CONFLICT = "way_conflict"
+// The relation changed on OpenStreetMap after it was loaded: likewise.
+export const ERROR_RELATION_CONFLICT = "relation_conflict"

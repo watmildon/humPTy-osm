@@ -5,6 +5,7 @@ import {
     ERROR_POSTPASS_REJECTED,
     ERROR_POSTPASS_UNAVAILABLE,
     ERROR_POSTPASS_UNREACHABLE,
+    ERROR_RELATION_CONFLICT,
     ERROR_WAY_CONFLICT,
 } from "../engine/codes.js"
 
@@ -49,6 +50,8 @@ const ERROR_ADVICE = {
     [ERROR_POSTPASS_UNAVAILABLE]: POSTPASS_ADVICE,
     [ERROR_POSTPASS_UNREACHABLE]: POSTPASS_ADVICE,
     [ERROR_WAY_CONFLICT]: 'Go back and click "Refresh map data", then check the route there.',
+    [ERROR_RELATION_CONFLICT]:
+        'Uploading would replace what was changed there. Look at the relation on OpenStreetMap first. To go on with your route, go back and click "Refresh map data", then check the route there.',
 }
 
 // An error of the engine ({ status, detail, code }) as text for the user.

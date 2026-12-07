@@ -8,7 +8,8 @@
 //       relations: { 1: { tags: {...}, members: [["way", 10, ""], ["node", 2, "stop"]] } },
 //   })
 //
-// Ways are at version 2, unless they say another (`version`). What was passed
+// Ways are at version 2 and relations at version 3, unless they say another
+// (`version`). What was passed
 // in is read on every request, so a test can change the map after the engine
 // has downloaded it.
 //   const engine = createEngine({ transport: world.transport })
@@ -26,7 +27,7 @@ export const makeWorld = ({ nodes, nodeTags = {}, ways, relations }) => {
     const relationJson = (id) => ({
         type: "relation",
         id: Number(id),
-        version: 3,
+        version: relations[id].version ?? 3,
         members: relations[id].members.map(([type, ref, role]) => ({ type, ref, role })),
         tags: relations[id].tags,
     })
@@ -34,7 +35,7 @@ export const makeWorld = ({ nodes, nodeTags = {}, ways, relations }) => {
     const relationXml = (id) => ({
         "@id": String(id),
         "@visible": "true",
-        "@version": "3",
+        "@version": String(relations[id].version ?? 3),
         "@changeset": "5",
         "@timestamp": "2026-01-01T00:00:00Z",
         "@user": "u",

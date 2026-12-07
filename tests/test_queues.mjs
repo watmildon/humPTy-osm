@@ -389,6 +389,7 @@ test("a refresh downloads the loaded map again and keeps the changes", async () 
 
     assert.equal(session.ways["2"].member, false)
     assert.equal(session.undoLabel, "Remove way")
+    assert.equal(session.baseVersion, 8, "and they are now changes to the relation as it is")
     assert.deepEqual(busy, [], "the download bar is for downloads of more map")
 })
 

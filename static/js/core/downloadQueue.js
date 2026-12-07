@@ -80,7 +80,8 @@ export const createDownloadQueue = ({ session, call, schedule = (fn, ms) => setT
         if (answer.stale) for (const { resolve } of asked) resolve(false)
         else if (answer.error) for (const { reject } of asked) reject(answer.error)
         else {
-            session.load(answer.data)
+            // asked for by the user: the changes carry on from the relation as it is now
+            session.load(answer.data, null, { rebase: true })
             for (const { resolve } of asked) resolve(true)
         }
 

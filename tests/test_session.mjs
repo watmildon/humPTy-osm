@@ -173,6 +173,20 @@ test("before any change, a refresh also takes the new relation version", () => {
     assert.equal(session.baseVersion, 8)
 })
 
+test("a refresh the user asked for carries the changes on from the relation as it is now", () => {
+    const { session } = opened()
+    session.commit(waysEntry("Add way", [session.ways["4"]], true))
+
+    // more map: still an edit of version 7
+    session.load(result({ fetchMerge: true, relationVersion: 8 }))
+    assert.equal(session.baseVersion, 7)
+
+    session.load(result({ fetchMerge: true, relationVersion: 8 }), null, { rebase: true })
+    assert.equal(session.baseVersion, 8)
+    assert.equal(session.undoLabel, "Add way", "the changes are kept")
+    assert.equal(session.toDraft().draft.relationVersion, 8)
+})
+
 test("loading the relation again as on OpenStreetMap drops the changes and what could be undone", () => {
     const { session } = opened()
     session.commit(waysEntry("Add way", [session.ways["4"]], true))

@@ -302,21 +302,23 @@ export const createEngine = ({ transport = fetchTransport, log = () => {}, route
         return route
     }
 
-    // The change as an osmChange (.osc) document: { relationId, route }
+    // The change as an osmChange (.osc) document: { relationId, route, relationVersion? }
+    // relationVersion: the version that query gave when the relation was
+    // loaded. The change is refused when the relation has another one by now.
     const download_osm_change = async (model) => {
         const relationId = Number(model.relationId)
         log(`Downloading OSM change (${relationId})`)
-        return timed("Building OSM change", () => buildOsmChange(relationId, model.route, false, source(), osm))
+        return timed("Building OSM change", () => buildOsmChange(relationId, model.route, false, source(), osm, model.relationVersion))
     }
 
-    // Uploads the change to OpenStreetMap: { relationId, route, tags, accessToken }
+    // Uploads the change to OpenStreetMap: { relationId, route, tags, accessToken, relationVersion? }
     // -> { ok, error_code, error_message, changeset_id }
     const upload_osm = async (model) => {
         const relationId = Number(model.relationId)
         if (!model.accessToken) throw new ApiError(401, "You need to sign in with OpenStreetMap to upload")
         log(`Uploading OSM change (${relationId})`)
 
-        const osmChange = await timed("Building OSM change", () => buildOsmChange(relationId, model.route, true, source(), osm))
+        const osmChange = await timed("Building OSM change", () => buildOsmChange(relationId, model.route, true, source(), osm, model.relationVersion))
 
         const userOsm = new OpenStreetMap(request, { accessToken: model.accessToken })
         let user

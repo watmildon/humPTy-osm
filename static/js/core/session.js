@@ -163,14 +163,20 @@ export const createSession = () => {
         // the choices made so far, and any other result is the relation as it
         // is on OpenStreetMap. Choices are carried over by position, as the
         // ways may be cut into other pieces than before (see wayPieces.js).
-        load(data, draft = null) {
+        //
+        // The changes are an edit of one version of the relation, and an
+        // upload is refused when OpenStreetMap has another (see baseVersion).
+        // More map does not move that version on. rebase: true does: for a
+        // refresh that the user asked for, to carry on from the relation as
+        // it is now.
+        load(data, draft = null, { rebase = false } = {}) {
             const merge = Boolean(data.fetchMerge) && !draft
 
             if (draft) {
                 edited = true
                 baseVersion = draft.relationVersion ?? null
                 history.load(draft.history)
-            } else if (!edited) baseVersion = data.relationVersion ?? null
+            } else if (!edited || rebase) baseVersion = data.relationVersion ?? null
 
             // loaded as on OpenStreetMap: nothing to undo
             if (!draft && !merge) history.clear()

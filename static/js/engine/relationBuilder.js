@@ -1,7 +1,7 @@
 // From a calculated route to the relation's member list, and to the osmChange
 // document that updates the relation (and splits ways where the route uses
 // only part of one).
-import { ERROR_WAY_CONFLICT } from "./codes.js"
+import { ERROR_RELATION_CONFLICT, ERROR_WAY_CONFLICT } from "./codes.js"
 import { CHANGESET_ID_PLACEHOLDER, CREATED_BY } from "./config.js"
 import { elementId, splitElementId } from "./elementId.js"
 import { ApiError, AssertionError } from "./errors.js"
@@ -204,11 +204,13 @@ const joinedNodes = (pieces) => pieces.flatMap((piece, i) => (i === 0 ? piece.no
 
 // Builds the osmChange document for a route with members (see api.js).
 // source: Overpass or Postpass, for the relations of ways that are split.
+// baseVersion: the version of the relation that the route was made from, or
+// null to take the relation as it is now.
 //
-// A way that is split is built from its pieces as they were downloaded, and
-// replaces the way that is on OpenStreetMap now. Where the two differ, someone
-// else's work would be lost, so the change is refused.
-export const buildOsmChange = async (relationId, route, includeChangesetId, source, osm) => {
+// The change is built on what was downloaded, and replaces what is on
+// OpenStreetMap now. Where the two differ, someone else's work would be lost,
+// so the change is refused: for the relation, and for each way that is split.
+export const buildOsmChange = async (relationId, route, includeChangesetId, source, osm, baseVersion = null) => {
     const splitWays = new Set() // OSM ids of the ways that are split
     const piecesByWay = new Map() // OSM way id -> Map of piece number -> piece id
     const uniqueIds = new Map() // piece id -> the OSM id it gets: the way's own for piece 1, a new (negative) one otherwise
@@ -296,6 +298,13 @@ export const buildOsmChange = async (relationId, route, includeChangesetId, sour
     }
 
     const relationData = await relationPromise
+    const currentVersion = Number(relationData["@version"])
+    if (baseVersion != null && currentVersion !== Number(baseVersion))
+        throw new ApiError(
+            409,
+            `Conflict: Relation ${relationId} was modified on OpenStreetMap after it was loaded (version ${baseVersion}, now ${currentVersion}).`,
+            ERROR_RELATION_CONFLICT,
+        )
     stripMetadata(relationData, includeChangesetId)
     relationData.member = route.members.map((member) => ({
         "@type": member.type,
