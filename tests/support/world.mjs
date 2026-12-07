@@ -7,6 +7,10 @@
 //       ways: { 10: { nodes: [1, 2, 3], tags: { highway: "residential" } } },
 //       relations: { 1: { tags: {...}, members: [["way", 10, ""], ["node", 2, "stop"]] } },
 //   })
+//
+// Ways are at version 2, unless they say another (`version`). What was passed
+// in is read on every request, so a test can change the map after the engine
+// has downloaded it.
 //   const engine = createEngine({ transport: world.transport })
 import { buildXml } from "../../static/js/engine/xml.js"
 
@@ -41,7 +45,7 @@ export const makeWorld = ({ nodes, nodeTags = {}, ways, relations }) => {
 
     const wayXml = (id, skeleton = false) => ({
         "@id": String(id),
-        ...(skeleton ? {} : { "@visible": "true", "@version": "2", "@changeset": "4", "@timestamp": "2026-01-01T00:00:00Z", "@user": "u", "@uid": "7" }),
+        ...(skeleton ? {} : { "@visible": "true", "@version": String(ways[id].version ?? 2), "@changeset": "4", "@timestamp": "2026-01-01T00:00:00Z", "@user": "u", "@uid": "7" }),
         nd: ways[id].nodes.map((n) => ({ "@ref": String(n) })),
         ...(skeleton ? {} : { tag: Object.entries(ways[id].tags).map(([k, v]) => ({ "@k": k, "@v": v })) }),
     })

@@ -199,8 +199,15 @@ const updateRelationsAfterSplit = (ignoreRelationId, splitWays, parents, piecesB
     return [...result.values()]
 }
 
+// The nodes of a way from those of its pieces, which share their end nodes.
+const joinedNodes = (pieces) => pieces.flatMap((piece, i) => (i === 0 ? piece.nodes : piece.nodes.slice(1)))
+
 // Builds the osmChange document for a route with members (see api.js).
 // source: Overpass or Postpass, for the relations of ways that are split.
+//
+// A way that is split is built from its pieces as they were downloaded, and
+// replaces the way that is on OpenStreetMap now. Where the two differ, someone
+// else's work would be lost, so the change is refused.
 export const buildOsmChange = async (relationId, route, includeChangesetId, source, osm) => {
     const splitWays = new Set() // OSM ids of the ways that are split
     const piecesByWay = new Map() // OSM way id -> Map of piece number -> piece id
@@ -257,16 +264,20 @@ export const buildOsmChange = async (relationId, route, includeChangesetId, sour
             const wayId = Number(wayData["@id"])
             stripMetadata(wayData, includeChangesetId)
 
-            for (const [extraNum, pieceId] of piecesByWay.get(wayId)) {
+            // The pieces are of the way as it was downloaded. They replace
+            // its nodes, so it must still have those nodes, in that order.
+            const numbered = piecesByWay.get(wayId)
+            const downloaded = joinedNodes([...numbered.keys()].sort((a, b) => a - b).map((extraNum) => wayById.get(numbered.get(extraNum))))
+            const current = [wayData.nd ?? []].flat().map((nd) => Number(nd["@ref"]))
+            if (current.length !== downloaded.length || current.some((nodeId, i) => nodeId !== downloaded[i]))
+                throw new ApiError(409, `Conflict: Way ${wayId} was modified on OpenStreetMap after it was downloaded.`, ERROR_WAY_CONFLICT)
+
+            for (const [extraNum, pieceId] of numbered) {
                 const piece = wayById.get(pieceId)
                 const newData = { ...wayData, nd: piece.nodes.map((nodeId) => ({ "@ref": nodeId })) }
 
                 if (extraNum === 1) {
-                    // The first piece keeps the way's id. If it has the way's
-                    // first and last node, the way is not what was split.
-                    const nd = [wayData.nd ?? []].flat()
-                    if (nd.length > 0 && Number(nd[0]["@ref"]) === piece.nodes[0] && Number(nd.at(-1)["@ref"]) === piece.nodes.at(-1))
-                        throw new ApiError(409, `Conflict: Way ${wayId} was modified on OpenStreetMap after it was downloaded.`, ERROR_WAY_CONFLICT)
+                    // the first piece keeps the way's id
                     change.osmChange.modify.way.push(newData)
                 } else {
                     newData["@id"] = uniqueIds.get(pieceId)

@@ -398,6 +398,48 @@ test("a split way that changed on OpenStreetMap is a conflict", async () => {
     assert.ok(world.requests.length > 0)
 })
 
+test("a split way that got a node on OpenStreetMap is a conflict, wherever the node is", async () => {
+    for (const nodes of [
+        [1, 2, 3, 4, 90, 5, 6], // in a piece the route does not use
+        [1, 90, 2, 3, 4, 5, 6], // in the piece it uses
+        [1, 2, 3, 4, 5, 6, 90], // at the end
+        [1, 2, 3, 4, 5], // and one that lost a node
+    ]) {
+        const definition = longWay()
+        definition.nodes[90] = at(3.5, 0.2)
+        const { engine, query } = await load(definition)
+        const route = await engine.call("calc_route", calcInput(1, query, { deselect: new Set(["20_2_3", "20_3_3"]), stopWay: "20_1_3" }))
+
+        definition.ways[20].nodes = nodes
+        definition.ways[20].version = 3
+        engine.clearCaches()
+        const { error } = await engine.dispatch("download_osm_change", { relationId: 1, route, tags: query.tags })
+
+        assert.equal(error?.code, "way_conflict", nodes.join())
+        assert.equal(error.status, 409)
+    }
+})
+
+test("a split way whose tags changed on OpenStreetMap is split with its new tags", async () => {
+    const definition = longWay()
+    const { engine, query } = await load(definition)
+    const route = await engine.call("calc_route", calcInput(1, query, { deselect: new Set(["20_2_3", "20_3_3"]), stopWay: "20_1_3" }))
+
+    definition.ways[20].tags = { ...ROAD, name: "Renamed", maxspeed: "30" }
+    definition.ways[20].version = 3
+    engine.clearCaches()
+    const osc = await engine.call("download_osm_change", { relationId: 1, route, tags: query.tags })
+    const change = parseXml(osc, { forceList: ["way", "relation", "member", "nd", "tag"] }).osmChange
+
+    assert.equal(change.modify.way[0]["@version"], "3")
+    for (const way of [...change.modify.way, ...change.create.way])
+        assert.deepEqual(way.tag, [
+            { "@k": "highway", "@v": "residential" },
+            { "@k": "name", "@v": "Renamed" },
+            { "@k": "maxspeed", "@v": "30" },
+        ])
+})
+
 test("incomplete pieces of a split way are refused", async () => {
     const { engine, query } = await load(longWay())
     const route = await engine.call("calc_route", calcInput(1, query, { deselect: new Set(["20_2_3", "20_3_3"]), stopWay: "20_1_3" }))
