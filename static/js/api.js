@@ -47,11 +47,21 @@ export const onEngineStatus = (listener) => {
     listener(status)
 }
 
-export const call = (method, model) =>
+// signal: of an AbortController, to stop the call. Only the route calculation
+// can be stopped; it then fails with ERROR_ROUTE_CANCELLED.
+export const call = (method, model, { signal = null } = {}) =>
     new Promise((resolve, reject) => {
         const id = nextId++
-        pending.set(id, { resolve, reject })
+        const cancel = () => worker.postMessage({ type: "cancel", id })
+        const settled = (settle) => (value) => {
+            signal?.removeEventListener("abort", cancel)
+            settle(value)
+        }
+        pending.set(id, { resolve: settled(resolve), reject: settled(reject) })
         worker.postMessage({ id, method, model })
+
+        if (signal?.aborted) cancel()
+        else signal?.addEventListener("abort", cancel)
     })
 
 // Any error as text for the user: what went wrong, and for the errors of the

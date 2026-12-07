@@ -14,7 +14,8 @@ import { piece, result } from "./support/session_data.mjs"
 // call() of the engine: every call waits in `calls` until the test answers it.
 const manualEngine = () => {
     const calls = []
-    const call = (method, model) => new Promise((resolve, reject) => calls.push({ method, model: structuredClone(model), resolve, reject }))
+    const call = (method, model, options) =>
+        new Promise((resolve, reject) => calls.push({ method, model: structuredClone(model), signal: options?.signal ?? null, resolve, reject }))
     return { call, calls }
 }
 
@@ -172,6 +173,59 @@ test("a failure of a calculation that is no longer wanted is not reported", asyn
     await settle()
 
     assert.deepEqual(routes, [])
+})
+
+// what the engine answers once the signal of a calculation is aborted
+const cancelled = () => Object.assign(new Error("Route calculation was cancelled"), { code: "route_cancelled" })
+
+test("a change stops the calculation that is running, and the next one starts when it has ended", async () => {
+    const { session, calls, routes } = withRouteQueue()
+    assert.equal(calls[0].signal.aborted, false)
+
+    session.commit(waysEntry("Add way", [session.ways["4"]], true))
+
+    assert.equal(calls[0].signal.aborted, true)
+    assert.equal(calls.length, 1, "one at a time")
+    routes.length = 0
+
+    calls[0].reject(cancelled())
+    await settle()
+
+    assert.deepEqual(routes, [], "stopping it is not a failure to report")
+    assert.equal(calls.length, 2)
+    assert.equal(calls[1].signal.aborted, false)
+    assert.deepEqual(Object.keys(calls[1].model.ways), ["1", "2", "3", "4"])
+})
+
+test("closing the relation stops the calculation that is running", async () => {
+    const { session, calls } = withRouteQueue()
+
+    session.clear()
+
+    assert.equal(calls[0].signal.aborted, true)
+})
+
+test("the user can stop a calculation, which leaves no route and says so", async () => {
+    const { session, calls, queue, routes } = withRouteQueue()
+
+    queue.cancel()
+
+    assert.equal(calls[0].signal.aborted, true)
+    const error = cancelled()
+    calls[0].reject(error)
+    await settle()
+
+    assert.equal(session.route, null)
+    assert.deepEqual(routes.at(-1), { route: null, error, pending: false })
+    assert.equal(queue.busy, false)
+
+    // nothing is running: stopping again does nothing
+    queue.cancel()
+
+    // and the next change is calculated as usual
+    session.commit(waysEntry("Add way", [session.ways["4"]], true))
+    assert.equal(calls.length, 2)
+    assert.equal(calls[1].signal.aborted, false)
 })
 
 test("with nothing to calculate from, nothing is calculated and no route is coming", async () => {

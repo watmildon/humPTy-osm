@@ -7,7 +7,10 @@
 // forward); the other one is the way entered at its last point. A node's
 // connectedTo lists the nodes that can be entered at the point where this node
 // is entered. So the ways that can follow a node are node.opposite.connectedTo.
-import { CALC_ROUTE_TIMEOUT } from "./config.js"
+//
+// The search has no time limit: on a tangled set of ways it can run for very
+// long. The page runs it in a worker of its own and stops it by ending that
+// worker (see static/js/routeSearcher.js).
 import { degrees, haversineDistance, latLngKey, sameLatLng } from "./geo.js"
 import { bestOf } from "./stops.js"
 import { sortStopsOnPath } from "./stopsOnPath.js"
@@ -17,13 +20,6 @@ const MAX_LOOP_LENGTH = 1000
 const MAX_AFTER_FINISH_LENGTH = 1000
 const MAX_EXTRA_DISTANCE_TO_CONVERT = 1000
 const MAX_PATH_LENGTH_FACTOR = 2.2
-
-export class RouteTimeoutError extends Error {
-    constructor() {
-        super("Route calculation timed out")
-        this.name = "RouteTimeoutError"
-    }
-}
 
 const last = (array) => array[array.length - 1]
 
@@ -185,10 +181,10 @@ const stopsAt = (node, stopsByWay) => {
 
 const stopId = (entry) => bestOf(entry.collection).id
 
-// Depth-first search over paths, for at most maxIterations steps.
-// Returns the best paths found so far; the stack holds what is left to do.
-const searchWorker = (endWayId, stopsByWay, stack, best, maxLength, maxIterations) => {
-    for (let iteration = 0; iteration < maxIterations && stack.length > 0; iteration++) {
+// Depth-first search over the paths that start with those on the stack.
+// Returns the best paths found: { valid, invalid }.
+const searchPaths = (endWayId, stopsByWay, stack, best, maxLength) => {
+    while (stack.length > 0) {
         const s = stack.pop()
 
         const current = last(s.path)
@@ -292,7 +288,7 @@ const searchWorker = (endWayId, stopsByWay, stack, best, maxLength, maxIteration
     return best
 }
 
-const search = (graph, ways, startWayId, endWayId, stopsByWay, timeout) => {
+const search = (graph, ways, startWayId, endWayId, stopsByWay) => {
     let totalLength = 0
     for (const way of ways.values()) totalLength += way.length
     const maxLength = MAX_PATH_LENGTH_FACTOR * totalLength
@@ -316,22 +312,16 @@ const search = (graph, ways, startWayId, endWayId, stopsByWay, timeout) => {
     }
 
     const stack = [initial(graph.get(startWayId).start), initial(graph.get(startWayId).end)]
-    let best = { valid: zeroPath(), invalid: zeroPath() }
-
-    // In chunks, so that the time limit can be enforced.
-    const deadline = performance.now() + timeout * 1000
-    best = searchWorker(endWayId, stopsByWay, stack, best, maxLength, 3000)
-    while (stack.length > 0) {
-        if (performance.now() > deadline) throw new RouteTimeoutError()
-        const slice = searchWorker(endWayId, stopsByWay, stack, best, maxLength, 10000)
-        best = { valid: selectBest(best.valid, slice.valid), invalid: selectBest(best.invalid, slice.invalid) }
-    }
+    const best = searchPaths(endWayId, stopsByWay, stack, { valid: zeroPath(), invalid: zeroPath() }, maxLength)
 
     return best.valid.path.length > 0 ? best.valid : best.invalid
 }
 
-const finalizeRoute = (bestPath, collections, tags) => {
-    const routeWays = bestPath.path.map((node) => ({ way: node.way, reversed_latLngs: !node.isStart }))
+// The route of a path that searchRoute found.
+// ways: Map of id -> way, the members only.
+// -> { ways: [{ way, reversed_latLngs }], latLngs, busStops, tags }
+export const finalizeRoute = (found, ways, collections, tags) => {
+    const routeWays = found.path.map(([wayId, forward]) => ({ way: ways.get(wayId), reversed_latLngs: !forward }))
 
     const latLngs = []
     for (const [i, routeWay] of routeWays.entries()) {
@@ -344,7 +334,7 @@ const finalizeRoute = (bestPath, collections, tags) => {
     const routeStops = []
 
     // in the order in which the route reaches them
-    for (const [id] of [...bestPath.visitedStops].sort((a, b) => a[1] - b[1])) {
+    for (const [id] of [...found.visitedStops].sort((a, b) => a[1] - b[1])) {
         let collection = collectionById.get(id)
         // a stop position that the route does not pass over is left out
         if (collection.stop && !onRoute.has(latLngKey(collection.stop.latLng))) collection = { ...collection, stop: null }
@@ -355,9 +345,11 @@ const finalizeRoute = (bestPath, collections, tags) => {
     return { ways: routeWays, latLngs: latLngs, busStops: routeStops, tags: tags }
 }
 
+// The best path through the ways, as plain data that can be passed between
+// workers: { path: [[way id, travelled forward]], visitedStops: [[stop id,
+// position on the path where it is reached]] }.
 // ways: Map of id -> way, the members only.
-// -> { ways: [{ way, reversed_latLngs }], latLngs, busStops, tags }
-export const calcRoute = (ways, startWayId, endWayId, collections, tags, timeout = CALC_ROUTE_TIMEOUT) => {
+export const searchRoute = (ways, startWayId, endWayId, collections) => {
     const stopsByWay = new Map()
     for (const entry of sortStopsOnPath(collections, [...ways.values()])) {
         const entries = stopsByWay.get(entry.neighborId)
@@ -366,6 +358,11 @@ export const calcRoute = (ways, startWayId, endWayId, collections, tags, timeout
     }
 
     const graph = buildGraph(ways)
-    const bestPath = search(graph, ways, startWayId, endWayId, stopsByWay, timeout)
-    return finalizeRoute(bestPath, collections, tags)
+    const bestPath = search(graph, ways, startWayId, endWayId, stopsByWay)
+    return { path: bestPath.path.map((node) => [node.way.id, node.isStart]), visitedStops: [...bestPath.visitedStops] }
 }
+
+// Searches, and makes the route of what was found.
+// -> { ways: [{ way, reversed_latLngs }], latLngs, busStops, tags }
+export const calcRoute = (ways, startWayId, endWayId, collections, tags) =>
+    finalizeRoute(searchRoute(ways, startWayId, endWayId, collections), ways, collections, tags)

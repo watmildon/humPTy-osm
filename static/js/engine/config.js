@@ -13,9 +13,6 @@ export const TAG_MAX_LENGTH = 255
 export const OSM_MULTI_FETCH_SIZE = 500
 export const OSM_MULTI_FETCH_CONCURRENCY = 4
 
-// Route calculation runs on a single thread.
-export const CALC_ROUTE_TIMEOUT = 5 // seconds
-
 // Stands in for the changeset id until the changeset has been opened. The
 // random part keeps it from matching anything in the data.
 const randomToken = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, "0")).join("")

@@ -26,5 +26,7 @@ export const ERROR_OVERPASS_UNREACHABLE = "overpass_unreachable"
 export const ERROR_POSTPASS_REJECTED = "postpass_rejected"
 export const ERROR_POSTPASS_UNAVAILABLE = "postpass_unavailable"
 export const ERROR_POSTPASS_UNREACHABLE = "postpass_unreachable"
+// The route calculation was stopped before it had finished.
+export const ERROR_ROUTE_CANCELLED = "route_cancelled"
 // A way changed on OpenStreetMap after it was downloaded: download the map again.
 export const ERROR_WAY_CONFLICT = "way_conflict"

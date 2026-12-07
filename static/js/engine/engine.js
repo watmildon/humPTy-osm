@@ -7,7 +7,8 @@
 //
 // Methods (see each function below): configure, query, calc_route,
 // download_osm_change, upload_osm. They take and return plain JSON-compatible
-// data. Failures are thrown as ApiError, HttpStatusError or NetworkError;
+// data. calc_route can be stopped: pass { signal } (of an AbortController) as
+// the third argument of call() or dispatch(). Failures are thrown as ApiError, HttpStatusError or NetworkError;
 // dispatch() turns them into messages for the user instead.
 import {
     ERROR_OVERPASS_RATE_LIMITED,
@@ -16,6 +17,7 @@ import {
     ERROR_POSTPASS_REJECTED,
     ERROR_POSTPASS_UNAVAILABLE,
     ERROR_POSTPASS_UNREACHABLE,
+    ERROR_ROUTE_CANCELLED,
 } from "./codes.js"
 import { CREATED_BY } from "./config.js"
 import { ApiError, AssertionError, HttpStatusError, NetworkError, assert } from "./errors.js"
@@ -24,7 +26,7 @@ import { OpenStreetMap } from "./openstreetmap.js"
 import { Overpass, lengthAndMidpoint, makeSession } from "./overpass.js"
 import { Postpass } from "./postpass.js"
 import { buildMembers, buildOsmChange, getRelationMembers } from "./relationBuilder.js"
-import { RouteTimeoutError, calcRoute } from "./route.js"
+import { finalizeRoute, searchRoute } from "./route.js"
 import { assignMembers } from "./stops.js"
 import { TtlCache } from "./ttlCache.js"
 import { checkForIssues } from "./warnings.js"
@@ -133,8 +135,14 @@ export const describeError = (error) => {
     return described(500, `${error?.name ?? "Error"}: ${error?.message ?? error}`)
 }
 
+// The search for the route, right here. It cannot be stopped while it runs.
+const searchHere = ({ ways, startWayId, stopWayId, collections }) => searchRoute(ways, startWayId, stopWayId, collections)
+
 // transport: see net.js (default: fetch). log: receives progress messages.
-export const createEngine = ({ transport = fetchTransport, log = () => {} } = {}) => {
+// routeSearch: ({ ways, startWayId, stopWayId, collections }, signal) -> what
+// searchRoute returns (see route.js), or a promise of it. For running the
+// search somewhere it can be stopped; it should reject once the signal aborts.
+export const createEngine = ({ transport = fetchTransport, log = () => {}, routeSearch = searchHere } = {}) => {
     const request = makeRequest(transport)
     const elementCache = new TtlCache({ maxsize: 1024, ttl: 60 })
     const osm = new OpenStreetMap(request, { cache: elementCache })
@@ -233,7 +241,13 @@ export const createEngine = ({ transport = fetchTransport, log = () => {} } = {}
     // { relationId, startWay, stopWay, ways: { id: way }, busStops: [collection], tags }
     // ways holds the members and the other pieces of their ways; busStops the
     // member stops. Returns the route, with members and warnings.
-    const calc_route = async (model) => {
+    // signal: aborting it stops the calculation, which then fails with
+    // ERROR_ROUTE_CANCELLED.
+    const calc_route = async (model, { signal = null } = {}) => {
+        const stopIfCancelled = () => {
+            if (signal?.aborted) throw new ApiError(499, "Route calculation was cancelled", ERROR_ROUTE_CANCELLED)
+        }
+
         const relationId = Number(model.relationId)
         const startWayId = String(model.startWay)
         const stopWayId = String(model.stopWay)
@@ -268,13 +282,18 @@ export const createEngine = ({ transport = fetchTransport, log = () => {} } = {}
 
         const relationMembers = getRelationMembers(await osm.getRelation(relationId))
 
-        let route
+        stopIfCancelled()
+
+        let found
         try {
-            route = calcRoute(members, startWayId, stopWayId, collections, model.tags)
+            found = await timed("Searching for the route", async () => routeSearch({ ways: members, startWayId, stopWayId, collections }, signal))
         } catch (error) {
-            if (error instanceof RouteTimeoutError) throw new ApiError(408, "Route calculation timed out")
+            stopIfCancelled()
             throw error
         }
+        stopIfCancelled()
+
+        const route = finalizeRoute(found, members, collections, model.tags)
 
         // the remaining pieces of split ways, which are not members of the route
         route.extraWaysToUpdate = nonMembers
@@ -321,16 +340,17 @@ export const createEngine = ({ transport = fetchTransport, log = () => {} } = {}
 
     const methods = { configure, query, calc_route, download_osm_change, upload_osm }
 
-    const call = (method, model) => {
+    // options: { signal } for calc_route
+    const call = (method, model, options) => {
         if (!Object.hasOwn(methods, method)) throw new Error(`Unknown method: ${method}`)
-        return methods[method](model)
+        return methods[method](model, options)
     }
 
     // Like call(), but never throws:
     // -> { ok: true, result } or { ok: false, error: { status, detail, code? } }
-    const dispatch = async (method, model) => {
+    const dispatch = async (method, model, options) => {
         try {
-            return { ok: true, result: await call(method, model) }
+            return { ok: true, result: await call(method, model, options) }
         } catch (error) {
             if (!(error instanceof ApiError || error instanceof HttpStatusError || error instanceof NetworkError)) console.error(error)
             return { ok: false, error: describeError(error) }

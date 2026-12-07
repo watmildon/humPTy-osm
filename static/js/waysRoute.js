@@ -3,4 +3,4 @@ import { call } from "./api.js"
 import { createRouteQueue } from "./core/routeQueue.js"
 import { session } from "./session.js"
 
-createRouteQueue({ session, call })
+export const routeQueue = createRouteQueue({ session, call })

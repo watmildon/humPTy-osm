@@ -3,7 +3,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { createEngine } from "../static/js/engine/engine.js"
-import { angleBetweenWays, selectBest } from "../static/js/engine/route.js"
+import { angleBetweenWays, searchRoute, selectBest } from "../static/js/engine/route.js"
 import { parseXml } from "../static/js/engine/xml.js"
 import { calcInput } from "./parity/scenarios.mjs"
 import { ROUTE_TAGS, makeWorld } from "./support/world.mjs"
@@ -124,6 +124,70 @@ test("a route along the street", async () => {
     ])
     // nothing to do: this is what the relation already has
     assert.deepEqual(route.warnings, [{ severity: 10, code: "unchanged", message: "The route is unchanged", extra: [] }])
+})
+
+// ---------- searching somewhere else, and stopping the search ----------
+
+// The page searches in another worker: what goes there and comes back is copied.
+const searchElsewhere = (input) => structuredClone(searchRoute(...Object.values(structuredClone(input))))
+
+test("a search that runs elsewhere gives the same route", async () => {
+    const definition = street()
+    const { engine, query } = await load(definition)
+    const elsewhere = createEngine({ transport: makeWorld(definition).transport, routeSearch: async (input) => searchElsewhere(input) })
+
+    const here = await engine.call("calc_route", calcInput(1, query))
+    const there = await elsewhere.call("calc_route", calcInput(1, query))
+
+    assert.deepEqual(there, here)
+})
+
+test("a route calculation can be stopped while it searches", async () => {
+    const definition = street()
+    const { query } = await load(definition)
+    let searching
+    const started = new Promise((resolve) => (searching = resolve))
+    // a search that never ends, other than by being stopped
+    const routeSearch = (_input, signal) =>
+        new Promise((_resolve, reject) => {
+            signal.addEventListener("abort", () => reject(new Error("stopped")))
+            searching()
+        })
+    const engine = createEngine({ transport: makeWorld(definition).transport, routeSearch })
+    const controller = new AbortController()
+
+    const answer = engine.dispatch("calc_route", calcInput(1, query), { signal: controller.signal })
+    await started
+    controller.abort()
+
+    assert.deepEqual(await answer, { ok: false, error: { status: 499, detail: "Route calculation was cancelled", code: "route_cancelled" } })
+})
+
+test("a route calculation that was stopped before it searched does not search", async () => {
+    const definition = street()
+    const { query } = await load(definition)
+    let searches = 0
+    const engine = createEngine({ transport: makeWorld(definition).transport, routeSearch: () => searches++ })
+    const controller = new AbortController()
+    controller.abort()
+
+    const answer = await engine.dispatch("calc_route", calcInput(1, query), { signal: controller.signal })
+
+    assert.equal(answer.error?.code, "route_cancelled")
+    assert.equal(searches, 0)
+})
+
+test("a search that fails is reported as it is, not as stopped", async () => {
+    const definition = street()
+    const { query } = await load(definition)
+    const engine = createEngine({
+        transport: makeWorld(definition).transport,
+        routeSearch: async () => {
+            throw new Error("The route search could not be started")
+        },
+    })
+
+    await assert.rejects(engine.call("calc_route", calcInput(1, query), { signal: new AbortController().signal }), /could not be started/)
 })
 
 test("ways drawn against the direction of travel are used in reverse", async () => {

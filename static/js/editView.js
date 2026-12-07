@@ -6,7 +6,15 @@ import { removeDraft } from "./core/drafts.js"
 import { waysEntry } from "./core/history.js"
 import { describeDataAge, escapeHtml, formatSavedAt } from "./core/text.js"
 import { pinPlacer } from "./core/visibility.js"
-import { SEVERITY_HIGH, SEVERITY_LOW, SEVERITY_UNCHANGED, WARNING_STOPS_FAR_AWAY, WARNING_STOPS_NOT_REACHED, WARNING_WAYS_NOT_USED } from "./engine/codes.js"
+import {
+    ERROR_ROUTE_CANCELLED,
+    SEVERITY_HIGH,
+    SEVERITY_LOW,
+    SEVERITY_UNCHANGED,
+    WARNING_STOPS_FAR_AWAY,
+    WARNING_STOPS_NOT_REACHED,
+    WARNING_WAYS_NOT_USED,
+} from "./engine/codes.js"
 import { refreshMapData } from "./downloadTriggers.js"
 import { onDraftSaveFailure, saveCurrentDraft } from "./draftSaver.js"
 import { loadRelation } from "./loadView.js"
@@ -15,12 +23,14 @@ import { showMessage } from "./messageBox.js"
 import { session } from "./session.js"
 import { createElementFromHTML } from "./utils.js"
 import { currentView, switchView, takeSubmitWish } from "./views.js"
+import { routeQueue } from "./waysRoute.js"
 
 const editBackBtn = document.querySelector("#view-edit .btn-back")
 const editStartOverBtn = document.querySelector("#view-edit .btn-start-over")
 const editRefreshBtn = document.querySelector("#view-edit .btn-refresh")
 const editTags = document.getElementById("edit-tags")
 const editWarnings = document.getElementById("edit-warnings")
+const editRouteProgress = document.getElementById("edit-route-progress")
 const editDataAge = document.getElementById("edit-data-age")
 const editDraftNotice = document.getElementById("edit-draft-notice")
 const editSubmitBtn = document.querySelector("#view-edit .btn-next")
@@ -212,11 +222,40 @@ const processRouteWarnings = (data) => {
     }
 }
 
+// A calculation that takes longer than this gets a notice with a button to
+// stop it. Most take a few milliseconds; one of a tangled set of ways can
+// take longer than anyone would wait.
+const ROUTE_PROGRESS_DELAY = 1000 // milliseconds
+
+let routeProgressTimer = null
+
+const showRouteProgress = (pending) => {
+    clearTimeout(routeProgressTimer)
+    routeProgressTimer = null
+    editRouteProgress.classList.add("d-none")
+    if (pending) routeProgressTimer = setTimeout(() => editRouteProgress.classList.remove("d-none"), ROUTE_PROGRESS_DELAY)
+}
+
+editRouteProgress.querySelector("button").onclick = () => routeQueue.cancel()
+
 // A route was calculated, or could not be, or the one there was has gone
 // because something changed. Only a route of what is on the screen can be
 // finished and uploaded.
-session.on("route", ({ route, error }) => {
-    if (error) {
+session.on("route", ({ route, error, pending }) => {
+    showRouteProgress(pending)
+
+    if (error?.code === ERROR_ROUTE_CANCELLED) {
+        processRouteWarnings({
+            warnings: [
+                {
+                    severity: SEVERITY_HIGH,
+                    code: "calculation_cancelled",
+                    message: "Route calculation was cancelled. Change the route, or undo the last change, to calculate it again.",
+                    extra: [],
+                },
+            ],
+        })
+    } else if (error) {
         console.error(error)
         processRouteWarnings({
             warnings: [{ severity: SEVERITY_HIGH, code: "calculation_failed", message: `Route calculation failed: ${describeError(error)}`, extra: [] }],
