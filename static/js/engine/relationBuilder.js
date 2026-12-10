@@ -272,7 +272,7 @@ export const buildOsmChange = async (relationId, route, includeChangesetId, sour
             const downloaded = joinedNodes([...numbered.keys()].sort((a, b) => a - b).map((extraNum) => wayById.get(numbered.get(extraNum))))
             const current = [wayData.nd ?? []].flat().map((nd) => Number(nd["@ref"]))
             if (current.length !== downloaded.length || current.some((nodeId, i) => nodeId !== downloaded[i]))
-                throw new ApiError(409, `Conflict: Way ${wayId} was modified on OpenStreetMap after it was downloaded.`, ERROR_WAY_CONFLICT)
+                throw new ApiError(409, `Conflict: Way ${wayId} was modified on OpenStreetMap after it was downloaded.`, ERROR_WAY_CONFLICT, { type: "way", id: wayId })
 
             for (const [extraNum, pieceId] of numbered) {
                 const piece = wayById.get(pieceId)
@@ -304,6 +304,7 @@ export const buildOsmChange = async (relationId, route, includeChangesetId, sour
             409,
             `Conflict: Relation ${relationId} was modified on OpenStreetMap after it was loaded (version ${baseVersion}, now ${currentVersion}).`,
             ERROR_RELATION_CONFLICT,
+            { type: "relation", id: Number(relationId) },
         )
     stripMetadata(relationData, includeChangesetId)
     relationData.member = route.members.map((member) => ({

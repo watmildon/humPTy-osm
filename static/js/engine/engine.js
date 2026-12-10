@@ -124,11 +124,12 @@ const describeNetworkError = (e) => {
 
 // The error as { status, detail }, with a detail that can be shown to the
 // user. Errors that the caller may want to tell apart also have a code (see
-// codes.js); the others have no such property.
+// codes.js); the others have no such property. An error about one object of
+// OpenStreetMap names it in `element`, as { type, id }.
 export const describeError = (error) => {
     const described = (status, detail, code) => (code ? { status, detail, code } : { status, detail })
 
-    if (error instanceof ApiError) return described(error.status, error.detail, error.code)
+    if (error instanceof ApiError) return { ...described(error.status, error.detail, error.code), ...(error.element && { element: error.element }) }
     if (error instanceof HttpStatusError) return described(error.statusCode, ...describeHttpError(error))
     if (error instanceof NetworkError) return described(0, ...describeNetworkError(error))
     if (error instanceof AssertionError) return described(400, error.message)

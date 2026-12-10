@@ -60,6 +60,19 @@ export const describeEngineError = ({ status, detail, code }) => {
     return `${detail}${advice ? ` ${advice}` : ""}${status ? ` (${status})` : ""}`
 }
 
+// The same as HTML. An error about one object of OpenStreetMap (element:
+// { type, id }) gets a link to that object's history there, to see who
+// changed it and what.
+const ELEMENT_TYPES = ["node", "way", "relation"]
+export const describeEngineErrorHtml = (error) => {
+    const text = escapeHtml(describeEngineError(error))
+    const { type, id } = error.element ?? {}
+    if (!ELEMENT_TYPES.includes(type) || !Number.isSafeInteger(id) || id <= 0) return text
+
+    const url = `https://www.openstreetmap.org/${type}/${id}/history`
+    return `${text}<br><br><a href="${url}" target="_blank" rel="noopener">See the history of ${type} ${id} on OpenStreetMap</a>`
+}
+
 // When a draft was saved, in the reader's own date format.
 export const formatSavedAt = (savedAt) => new Date(savedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })
 

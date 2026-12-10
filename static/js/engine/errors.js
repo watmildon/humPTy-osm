@@ -1,12 +1,14 @@
 // An error with an HTTP-like status code and a message that is safe to show to the user.
 export class ApiError extends Error {
     // code: which error it is, where that matters to the caller (see codes.js)
-    constructor(status, detail, code = null) {
+    // element: the OpenStreetMap object the error is about, as { type, id }
+    constructor(status, detail, code = null, element = null) {
         super(detail)
         this.name = "ApiError"
         this.status = status
         this.detail = detail
         this.code = code
+        this.element = element
     }
 }
 

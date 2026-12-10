@@ -1,6 +1,6 @@
 // The submit view: the summary of the route, and uploading it or downloading
 // it as a file.
-import { call, describeError } from "./api.js"
+import { call, describeErrorHtml } from "./api.js"
 import { getAccessToken, loginAvailable } from "./auth.js"
 import { removeDraft } from "./core/drafts.js"
 import { escapeHtml, getBusCollectionName, styleStopName } from "./core/text.js"
@@ -132,7 +132,7 @@ submitUploadBtn.onclick = () => {
         })
         .catch((error) => {
             console.error(error)
-            showMessage("danger", "Upload failed", escapeHtml(describeError(error)))
+            showMessage("danger", "Upload failed", describeErrorHtml(error))
         })
         .finally(() => {
             submitUploadBtn.disabled = false
@@ -161,7 +161,7 @@ submitDownloadBtn.onclick = () => {
         })
         .catch((error) => {
             console.error(error)
-            showMessage("danger", "Download failed", escapeHtml(describeError(error)))
+            showMessage("danger", "Download failed", describeErrorHtml(error))
         })
         .finally(() => {
             submitDownloadBtn.disabled = false

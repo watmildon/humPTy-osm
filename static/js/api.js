@@ -1,14 +1,15 @@
 // Calls into the engine (static/js/engine), which runs in a worker. This
 // replaces the HTTP and WebSocket endpoints of the original server.
-import { describeEngineError } from "./core/text.js"
+import { describeEngineError, describeEngineErrorHtml, escapeHtml } from "./core/text.js"
 
-// An error of the engine: { status, detail, code } (see describeError in engine.js).
+// An error of the engine: { status, detail, code, element } (see describeError in engine.js).
 export class ApiError extends Error {
-    constructor(status, detail, code = null) {
+    constructor(status, detail, code = null, element = null) {
         super(detail)
         this.status = status
         this.detail = detail
         this.code = code
+        this.element = element
     }
 }
 
@@ -32,7 +33,7 @@ worker.onmessage = (e) => {
 
     const envelope = message.envelope
     if (envelope.ok) resolve(envelope.result)
-    else reject(new ApiError(envelope.error.status, envelope.error.detail, envelope.error.code))
+    else reject(new ApiError(envelope.error.status, envelope.error.detail, envelope.error.code, envelope.error.element))
 }
 
 worker.onerror = (e) => {
@@ -69,4 +70,11 @@ export const call = (method, model, { signal = null } = {}) =>
 export const describeError = (error) => {
     if (error instanceof ApiError) return describeEngineError(error)
     return String(error?.message ?? error)
+}
+
+// The same as HTML, with a link to the object on OpenStreetMap that the error
+// is about, if it names one.
+export const describeErrorHtml = (error) => {
+    if (error instanceof ApiError) return describeEngineErrorHtml(error)
+    return escapeHtml(describeError(error))
 }

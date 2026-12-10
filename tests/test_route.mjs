@@ -417,6 +417,7 @@ test("a split way that got a node on OpenStreetMap is a conflict, wherever the n
 
         assert.equal(error?.code, "way_conflict", nodes.join())
         assert.equal(error.status, 409)
+        assert.deepEqual(error.element, { type: "way", id: 20 })
     }
 })
 
@@ -458,6 +459,7 @@ test("a relation that changed on OpenStreetMap since it was loaded is a conflict
         const { error } = await engine.dispatch(method, { ...change, accessToken: "token" })
         assert.equal(error?.code, "relation_conflict", method)
         assert.equal(error.status, 409)
+        assert.deepEqual(error.element, { type: "relation", id: 1 })
         assert.ok(error.detail.includes("Relation 1 was modified") && error.detail.includes("version 3, now 4"), error.detail)
         assert.ok(!error.detail.includes("Refresh map data"), error.detail)
     }

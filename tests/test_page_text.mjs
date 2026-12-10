@@ -4,7 +4,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { describeDataAge, describeEngineError, escapeHtml, getBusCollectionName, styleStopName } from "../static/js/core/text.js"
+import { describeDataAge, describeEngineError, describeEngineErrorHtml, escapeHtml, getBusCollectionName, styleStopName } from "../static/js/core/text.js"
 
 test("escapeHtml leaves no character that can start markup or end an attribute", () => {
     assert.equal(escapeHtml(`<img src=x onerror="alert(1)">`), "&lt;img src=x onerror=&quot;alert(1)&quot;&gt;")
@@ -112,6 +112,22 @@ test("an error of the engine is shown with what to do about it in this page", ()
         describeEngineError({ status: 409, detail: "Conflict: Way 20 was modified on OpenStreetMap after it was downloaded.", code: "way_conflict" }),
         'Conflict: Way 20 was modified on OpenStreetMap after it was downloaded. Go back and click "Refresh map data", then check the route there. (409)',
     )
+})
+
+test("an error about an object of OpenStreetMap links to that object's history", () => {
+    const way = describeEngineErrorHtml({ status: 409, detail: "Conflict: Way 20 was modified.", code: "way_conflict", element: { type: "way", id: 20 } })
+    assert.ok(way.startsWith("Conflict: Way 20 was modified. Go back and click &quot;Refresh map data&quot;"), way)
+    assert.ok(way.includes('<a href="https://www.openstreetmap.org/way/20/history" target="_blank" rel="noopener">See the history of way 20 on OpenStreetMap</a>'), way)
+
+    const relation = describeEngineErrorHtml({ status: 409, detail: "Conflict: Relation 1 was modified.", code: "relation_conflict", element: { type: "relation", id: 1 } })
+    assert.ok(relation.includes('href="https://www.openstreetmap.org/relation/1/history"'), relation)
+})
+
+test("an error as HTML has its text escaped, and no link unless it names a real object", () => {
+    assert.equal(describeEngineErrorHtml({ status: 400, detail: "<b>Bad</b> & worse" }), "&lt;b&gt;Bad&lt;/b&gt; &amp; worse (400)")
+
+    for (const element of [null, {}, { type: "changeset", id: 5 }, { type: "way", id: "20" }, { type: "way", id: -1 }, { type: 'way"><script>', id: 20 }])
+        assert.ok(!describeEngineErrorHtml({ status: 409, detail: "Conflict.", code: "way_conflict", element }).includes("<a"), JSON.stringify(element))
 })
 
 test("an error without a remedy, or with a code this page does not know, is shown as it is", () => {
