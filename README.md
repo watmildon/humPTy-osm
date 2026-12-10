@@ -8,7 +8,9 @@ and the stops. We work out the path, the order and the roles.
 
 ## How to use it
 
-Enter the ID of a route relation and press **Load**. Click a road to add it to the route or take it off, and click a stop to do the same. After every change we recheck the route for possible errors. Right-click a road on the route to make it the start or the
+Enter the ID of a route relation and press **Load**. Don't know the ID? Zoom in on the map, press **Find routes in this view** and pick one from the list.
+
+Click a road to add it to the route or take it off, and click a stop to do the same. After every change we recheck the route for possible errors. Right-click a road on the route to make it the start or the
 end.
 
 When it looks right, press **Finish editing** to review your changes, then **Upload to OSM**. You
@@ -21,6 +23,7 @@ Monicz. It started as a port to the browser and has since gone its own way, so p
 bugs here, not to the original. Here is a non-exhaustive list of features and architecture changes:
 
 * Runs entirely in your browser.
+* Find routes on the map instead of looking up relation IDs
 * Specify your own Overpass or Postpass instance to get data from
 * Sessions saved in local storage so refreshes and poweroutages don't lose work
 * Undo/Redo stack

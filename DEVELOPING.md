@@ -34,6 +34,8 @@ node tests/browser_smoke.mjs --overpass   # the same, downloading with Overpass
 | `test_spatial.mjs`, `test_text.mjs` | The building blocks: spatial search, assignment, name matching, grid arithmetic, XML |
 | `test_engine_api.mjs` | The engine's methods with a fake network: Overpass failover, error messages, the upload sequence |
 | `test_postpass.mjs` | The Postpass download mode with a fake network |
+| `test_routes_in_view.mjs` | Finding the routes in a box, from Overpass and from Postpass: which are listed, under which master, the queries, too-large and bad boxes, Postpass's limit |
+| `test_route_list.mjs` | The found routes as the page lists them: sorting by number, grouping under masters, filtering, the line that says what was found (page code) |
 | `test_route.mjs` | Loading, routing, members, warnings and the osmChange, on a tiny made-up map |
 | `test_ordering.mjs` | Merging download cells into boxes, and the order of things that are otherwise equal |
 | `test_history.mjs` | Undo and redo, also when ways are cut differently in between, and the draft that keeps them (page code) |
@@ -156,7 +158,8 @@ console.log(route.warnings)
 const osmChange = await engine.call("download_osm_change", { relationId: 4748655, route })
 ```
 
-The methods are `configure`, `query`, `calc_route`, `download_osm_change` and `upload_osm`;
+The methods are `configure`, `routes_in_view`, `query`, `calc_route`, `download_osm_change` and
+`upload_osm`;
 [engine.js](static/js/engine/engine.js) describes each. They take and return plain JSON data.
 Every warning on a calculated route has a `code` that says which warning it is, and so have the
 errors a caller may want to tell apart; [codes.js](static/js/engine/codes.js) lists them. The
@@ -166,6 +169,34 @@ be used on their own too: [route.js](static/js/engine/route.js) is the path sear
 [stops.js](static/js/engine/stops.js) pairs stops with platforms,
 [relationBuilder.js](static/js/engine/relationBuilder.js) builds the member list and the
 osmChange.
+
+### Finding routes in view
+
+The load view's **Find routes in this view** lists the routes in the part of the map that is
+shown, so a route can be opened without knowing its relation id. The page side is
+[routeFinder.js](static/js/routeFinder.js); grouping, sorting and filtering the list is in
+[core/routeList.js](static/js/core/routeList.js), with no DOM. The engine method is
+`routes_in_view`, with what is shared between the data sources in
+[routesInBox.js](static/js/engine/routesInBox.js).
+
+- The box is at most `ROUTES_IN_BOX_MAX_SIDE` (0.2°) on either side, about a full screen at zoom
+  14. The button asks the user to zoom in beyond that, and the engine refuses a larger box with
+  the code `area_too_large`.
+- Only PTv2 route relations are looked at, and of those only the ones the editor can open (the
+  same `getRouteType` check as loading): bus, trolleybus and tram. `disused:route` and
+  `was:route` relations pass that check, so they are listed too.
+- Routes are grouped under their route master, in the master's order. A route in two masters is
+  a mapping mistake; it is listed under the master with the lower id.
+- Lines sort by number the way people expect (2, 10, 10A, C), with unnumbered routes last.
+  Typing filters by number, name, ends, network, operator or relation id.
+- **Overpass** answers with one query: the PTv2 routes with a member in the box, then
+  `rel(br.r)[type=route_master]` for their masters.
+- **Postpass** has no geometry for relations, so routes are found through their member ways (roads
+  and tram tracks) in the box, at most 1,000 of them. When that limit is hit, the list says there
+  are more and asks the user to zoom in. Masters are a second query, which has no index to use
+  and takes a few seconds however few routes there are. The tags are as old as the Postpass
+  index, which is fine for a list: the relation is read from OpenStreetMap again when it is
+  opened.
 
 ### Postpass
 
@@ -203,6 +234,8 @@ Matching the original's output is no longer a goal. Compared with the original a
   when a server is unreachable, overloaded or rate limiting. Failures are explained instead of
   surfacing as a 500 error.
 - Postpass can replace Overpass (see [Postpass](#postpass)).
+- Routes can be found on the map instead of by relation id (see
+  [Finding routes in view](#finding-routes-in-view)).
 - The editor shows how old its data is and warns past 30 minutes.
 - Unsaved changes are saved to `localStorage` on every change. There is one draft: loading
   another relation replaces it (the page asks first), and uploading or discarding removes it.
@@ -234,8 +267,8 @@ The engine follows the structure of the original's Python code (commit `646f9d5`
 | Path | Contents |
 |---|---|
 | `index.html`, `config.js` | The page and its configuration |
-| `static/js/` | The page's scripts: what is on screen. Each part of the editor reads the one editing session and listens for its events, and `app.js` loads them all: what is on the map (`waysLayer.js`, `busStopsLayer.js`, `waysEndpoint.js`, `antPathLayer.js`), the panel over the map with its three views (`loadView.js`, `editView.js`, `submitView.js`), undo (`edits.js`), saving drafts (`draftSaver.js`) and the two queues (`waysRoute.js`, `downloadTriggers.js`). Only `map.js` and `mapView.js` touch the map library: the first sets up the map, the second draws on it and handles clicks. `routeWorker.js` and `routeSearcher.js` run the route search in its own worker |
-| `static/js/core/` | Page logic that needs no page, so it also runs (and is tested) under Node. `session.js` is the editing session: the relation that is open, the map data loaded for it, the user's changes and the calculated route. With it: the two queues (calculating the route after every change, downloading map), undo history, drafts, carrying a selection over when ways are cut differently, which ways and stops to show, text for the page |
+| `static/js/` | The page's scripts: what is on screen. Each part of the editor reads the one editing session and listens for its events, and `app.js` loads them all: what is on the map (`waysLayer.js`, `busStopsLayer.js`, `waysEndpoint.js`, `antPathLayer.js`), the panel over the map with its three views (`loadView.js`, with `routeFinder.js` for finding routes in view, `editView.js`, `submitView.js`), undo (`edits.js`), saving drafts (`draftSaver.js`) and the two queues (`waysRoute.js`, `downloadTriggers.js`). Only `map.js` and `mapView.js` touch the map library: the first sets up the map, the second draws on it and handles clicks. `routeWorker.js` and `routeSearcher.js` run the route search in its own worker |
+| `static/js/core/` | Page logic that needs no page, so it also runs (and is tested) under Node. `session.js` is the editing session: the relation that is open, the map data loaded for it, the user's changes and the calculated route. With it: the two queues (calculating the route after every change, downloading map), undo history, drafts, carrying a selection over when ways are cut differently, which ways and stops to show, the list of routes found in view (`routeList.js`), text for the page |
 | `static/js/engine/` | The engine. `engine.js` is the entry point |
 | `tests/` | Tests |
 | `tools/serve.mjs` | A static file server for development |

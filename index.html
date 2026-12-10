@@ -90,6 +90,14 @@
             <div class="small text-muted mt-2 d-none" id="engine-status"></div>
           </form>
 
+          <div class="body pt-0" id="find-routes">
+            <button type="button" class="btn btn-outline-primary btn-sm w-100 btn-find-routes">Find routes in this view</button>
+            <div class="small text-muted mt-2 d-none" id="find-routes-status"></div>
+            <input type="search" class="form-control form-control-sm mt-2 d-none" id="find-routes-filter"
+              placeholder="Filter by number or name" aria-label="Filter the routes">
+            <div class="list-group small mt-2 d-none" id="find-routes-list"></div>
+          </div>
+
           <div class="body pt-0 d-none" id="drafts">
             <div class="small fw-bold mb-1">Unsaved changes</div>
             <div class="list-group small" id="drafts-list"></div>

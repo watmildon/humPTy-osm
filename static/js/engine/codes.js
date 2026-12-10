@@ -32,3 +32,5 @@ export const ERROR_ROUTE_CANCELLED = "route_cancelled"
 export const ERROR_WAY_CONFLICT = "way_conflict"
 // The relation changed on OpenStreetMap after it was loaded: likewise.
 export const ERROR_RELATION_CONFLICT = "relation_conflict"
+// The box to search for routes is larger than is searched: ask for a smaller one.
+export const ERROR_AREA_TOO_LARGE = "area_too_large"

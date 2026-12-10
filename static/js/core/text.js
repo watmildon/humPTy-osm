@@ -1,5 +1,6 @@
 // Text and HTML for the page, worked out from data. No DOM.
 import {
+    ERROR_AREA_TOO_LARGE,
     ERROR_OVERPASS_RATE_LIMITED,
     ERROR_OVERPASS_UNAVAILABLE,
     ERROR_POSTPASS_REJECTED,
@@ -49,6 +50,7 @@ const ERROR_ADVICE = {
     [ERROR_POSTPASS_REJECTED]: POSTPASS_ADVICE,
     [ERROR_POSTPASS_UNAVAILABLE]: POSTPASS_ADVICE,
     [ERROR_POSTPASS_UNREACHABLE]: POSTPASS_ADVICE,
+    [ERROR_AREA_TOO_LARGE]: "Zoom in and search again.",
     [ERROR_WAY_CONFLICT]: 'Go back and click "Refresh map data", then check the route there.',
     [ERROR_RELATION_CONFLICT]:
         'Uploading would replace what was changed there. Look at the relation on OpenStreetMap first. To go on with your route, go back and click "Refresh map data", then check the route there.',

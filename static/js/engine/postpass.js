@@ -111,6 +111,31 @@ export const buildStopAreasSql = (cellBbsExpanded) => {
     )
 }
 
+// The most routes, and the most route masters, one search returns.
+export const ROUTES_LIMIT = 1000
+
+// The PTv2 route relations with a member way in the box: rows of { id, tags }.
+// Route relations have no geometry in the database either, so they are found
+// through the roads and tram tracks in the box, as the stop areas are through
+// their stops. The LIMIT is there for the same reason as above.
+export const buildRoutesInBoxSql = (bb) =>
+    "WITH w AS (SELECT osm_id FROM postpass_line" +
+    ` WHERE osm_type='W' AND (tags ? 'highway' OR tags @> '{"railway":"tram"}') AND ${sqlArea([bb])}) ` +
+    "SELECT id, tags FROM planet_osm_rels" +
+    " WHERE planet_osm_member_ids(members,'W'::character(1)) && (SELECT array_agg(osm_id) FROM w)" +
+    ` AND tags @> '{"public_transport:version":"2"}'` +
+    " AND tags->>'type' IN ('route','disused:route','was:route')" +
+    ` LIMIT ${ROUTES_LIMIT}`
+
+// The route masters the given routes are members of: rows of { id, tags, routes },
+// where routes is the ids of all the relations in the master. The database has
+// no index for this, so it takes some seconds however few routes there are.
+export const buildRouteMastersSql = (routeIds) =>
+    "SELECT id, tags, planet_osm_member_ids(members,'R'::character(1)) AS routes FROM planet_osm_rels" +
+    ` WHERE planet_osm_member_ids(members,'R'::character(1)) && ARRAY[${routeIds.map(Number).join(",")}]::bigint[]` +
+    ` AND tags @> '{"type":"route_master"}'` +
+    ` LIMIT ${ROUTES_LIMIT}`
+
 // The two halves of a box, cut across its longer side.
 const halveBox = (bb) => {
     if (bb.maxlon - bb.minlon >= bb.maxlat - bb.minlat) {
@@ -364,6 +389,19 @@ export class Postpass extends Overpass {
             .map((p) => ({ ...p }))
 
         return [roadElements, nodeElements, turnInPlaceElements, stopElements, stopAreas, stopAreaPlatformElements, stopAreaStopElements]
+    }
+
+    // The route relations in a box (see routesInBox.js), found through their ways.
+    // The tags are those of the index, a few minutes old: enough for a list to
+    // pick from. A relation that is opened is read from OpenStreetMap again.
+    async queryRoutesInBox(bb) {
+        const routes = (await this._sql(buildRoutesInBoxSql(bb))).map((row) => ({ id: row.id, tags: row.tags ?? {} }))
+        const masters = routes.length === 0 ? [] : await this._sql(buildRouteMastersSql(routes.map((route) => route.id)))
+        return {
+            routes,
+            masters: masters.map((row) => ({ id: row.id, tags: row.tags ?? {}, routeIds: row.routes ?? [] })),
+            truncated: routes.length >= ROUTES_LIMIT,
+        }
     }
 
     // Relations of the given ways, and the ways next to them in those relations.

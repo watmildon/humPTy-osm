@@ -89,6 +89,16 @@ export const buildQuery = (cellBbs, cellBbsExpanded, timeout, routeType) => {
     )
 }
 
+// The PTv2 route relations with a member in the box, with their tags, and
+// then the route masters those are members of, with tags and members. Which of
+// the routes can be edited is decided on the tags, in the engine.
+export const buildRoutesInBoxQuery = (bb, timeout) =>
+    `[out:json][timeout:${timeout}];` +
+    `rel["public_transport:version"="2"][type~"^(disused:|was:)?route$"](${bboxString(bb)})->.r;` +
+    ".r out tags qt;" +
+    "rel(br.r)[type=route_master];" +
+    "out body qt;"
+
 // The relations the given ways are members of, and the ways of those relations.
 export const buildParentsQuery = (wayIds, timeout) =>
     `[out:xml][timeout:${timeout}];` +
@@ -533,6 +543,22 @@ export class Overpass {
         const downloadTriggers = getDownloadTriggers(bbs, cells, ways)
 
         return { bounds, downloadHistory, downloadTriggers, ways, idMap, stopCollections }
+    }
+
+    // The route relations in a box (see routesInBox.js), for picking one to open.
+    // -> { routes: [{ id, tags }], masters: [{ id, tags, routeIds }], truncated }
+    // truncated: there are more routes in the box than were returned.
+    async queryRoutesInBox(bb) {
+        const timeout = 60
+        const { elements } = await this._post(buildRoutesInBoxQuery(bb, timeout), timeout * 2)
+        const isMaster = (e) => e.tags?.type === "route_master"
+        return {
+            routes: elements.filter((e) => !isMaster(e)).map((e) => ({ id: e.id, tags: e.tags ?? {} })),
+            masters: elements
+                .filter(isMaster)
+                .map((e) => ({ id: e.id, tags: e.tags, routeIds: (e.members ?? []).filter((m) => m.type === "relation").map((m) => m.ref) })),
+            truncated: false,
+        }
     }
 
     // What splitting the given OSM ways affects:

@@ -22,4 +22,8 @@ export const DOWNLOAD_RELATION_WAY_BB_EXPAND = 250 // meters
 export const DOWNLOAD_RELATION_GRID_SIZE = 0.01 // degrees
 export const DOWNLOAD_RELATION_GRID_CELL_EXPAND = 0.001 // degrees, internal only, not sent to the user
 
+// The widest and the tallest box that is searched for routes (see routesInBox.js).
+// About what a full screen shows at zoom 14; in a city that is several hundred routes.
+export const ROUTES_IN_BOX_MAX_SIDE = 0.2 // degrees
+
 export const BUS_COLLECTION_SEARCH_AREA = 50 // meters

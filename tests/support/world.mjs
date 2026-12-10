@@ -76,6 +76,26 @@ export const makeWorld = ({ nodes, nodeTags = {}, ways, relations }) => {
             return JSON.stringify({ osm3s: { timestamp_osm_base: "2026-01-01T00:00:00Z" }, elements })
         }
 
+        // the routes with a way in a box, and their route masters
+        const routesIn = query.match(/^\[out:json\]\[timeout:\d+\];rel\["public_transport:version"="2"\]\[type~"[^"]+"\]\(([-\d.,]+)\)->\.r;/)
+        if (routesIn) {
+            const box = routesIn[1].split(",").map(Number)
+            const ids = Object.keys(relations).map(Number)
+            const routeIds = ids.filter((id) => {
+                const { tags, members } = relations[id]
+                if (tags["public_transport:version"] !== "2" || !/^(disused:|was:)?route$/.test(tags.type ?? "")) return false
+                return members.some(([type, ref]) => type === "way" && ways[ref].nodes.some((n) => inBox(nodes[n], box)))
+            })
+            const masterIds = ids.filter(
+                (id) => relations[id].tags.type === "route_master" && relations[id].members.some(([type, ref]) => type === "relation" && routeIds.includes(ref)),
+            )
+            const elements = [
+                ...routeIds.map((id) => ({ type: "relation", id, tags: relations[id].tags })),
+                ...masterIds.map((id) => ({ ...relationJson(id), version: undefined })),
+            ]
+            return JSON.stringify({ osm3s: { timestamp_osm_base: "2026-01-01T00:00:00Z" }, elements })
+        }
+
         // the relations of ways that are split
         if (query.startsWith("[out:xml]")) {
             const wayIds = [...query.matchAll(/way\((\d+)\);\(rel\(bw\)/g)].map((m) => Number(m[1]))

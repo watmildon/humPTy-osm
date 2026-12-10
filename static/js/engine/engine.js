@@ -5,8 +5,8 @@
 //   await engine.call("configure", { overpassUrls: [...] })
 //   const relation = await engine.call("query", { relationId: 123 })
 //
-// Methods (see each function below): configure, query, calc_route,
-// download_osm_change, upload_osm. They take and return plain JSON-compatible
+// Methods (see each function below): configure, routes_in_view, query,
+// calc_route, download_osm_change, upload_osm. They take and return plain JSON-compatible
 // data. calc_route can be stopped: pass { signal } (of an AbortController) as
 // the third argument of call() or dispatch(). Failures are thrown as ApiError, HttpStatusError or NetworkError;
 // dispatch() turns them into messages for the user instead.
@@ -27,6 +27,7 @@ import { Overpass, lengthAndMidpoint, makeSession } from "./overpass.js"
 import { Postpass } from "./postpass.js"
 import { buildMembers, buildOsmChange, getRelationMembers } from "./relationBuilder.js"
 import { finalizeRoute, searchRoute } from "./route.js"
+import { checkedBox, summarizeRoutes } from "./routesInBox.js"
 import { assignMembers } from "./stops.js"
 import { TtlCache } from "./ttlCache.js"
 import { checkForIssues } from "./warnings.js"
@@ -182,6 +183,18 @@ export const createEngine = ({ transport = fetchTransport, log = () => {}, route
         settings.usePostpass = usePostpass
         settings.website = model.website || ""
         return { overpassEndpoints: overpass.urls.length, dataSource: source().name, createdBy: CREATED_BY }
+    }
+
+    // The routes that can be opened, in a part of the map:
+    // { bounds: { minlat, minlon, maxlat, maxlon } }, no larger than
+    // ROUTES_IN_BOX_MAX_SIDE either way.
+    // -> { routes, masters, truncated, dataSource } (see summarizeRoutes)
+    const routes_in_view = async (model) => {
+        const bb = checkedBox(model.bounds)
+        log("Searching for routes")
+        const found = await timed("Searching for routes", () => source().queryRoutesInBox(bb))
+        const editable = found.routes.filter((route) => getRouteType(route.tags) !== null)
+        return { ...summarizeRoutes(editable, found.masters), truncated: found.truncated, dataSource: source().name }
     }
 
     // Loads a relation and the map around it: { relationId }. To download more
@@ -341,7 +354,7 @@ export const createEngine = ({ transport = fetchTransport, log = () => {}, route
         return result
     }
 
-    const methods = { configure, query, calc_route, download_osm_change, upload_osm }
+    const methods = { configure, routes_in_view, query, calc_route, download_osm_change, upload_osm }
 
     // options: { signal } for calc_route
     const call = (method, model, options) => {
