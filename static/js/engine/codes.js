@@ -11,6 +11,11 @@ export const SEVERITY_UNCHANGED = 10 // there is nothing to upload
 // The `code` of a warning on a calculated route (see warnings.js). `extra`
 // holds ids where noted.
 export const WARNING_WAYS_NOT_USED = "ways_not_used" // extra: the ids of the ways
+// Unused ways go on from the route's end, or lead up to its start, which is
+// then likely in the wrong place. extra: the way where the route may really
+// end (or start), then the other ways of that group.
+export const WARNING_WAYS_AFTER_END = "ways_after_end"
+export const WARNING_WAYS_BEFORE_START = "ways_before_start"
 export const WARNING_END_NOT_REACHED = "end_not_reached"
 export const WARNING_STOPS_FAR_AWAY = "stops_far_away" // extra: the ids of the stops
 export const WARNING_STOPS_NOT_REACHED = "stops_not_reached" // extra: the ids of the stops

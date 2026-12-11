@@ -3,7 +3,7 @@
 // and the buttons to leave it, start over, refresh and finish.
 import { describeError } from "./api.js"
 import { removeDraft } from "./core/drafts.js"
-import { waysEntry } from "./core/history.js"
+import { endpointEntry, waysEntry } from "./core/history.js"
 import { describeDataAge, escapeHtml, formatSavedAt } from "./core/text.js"
 import { pinPlacer } from "./core/visibility.js"
 import {
@@ -13,6 +13,8 @@ import {
     SEVERITY_UNCHANGED,
     WARNING_STOPS_FAR_AWAY,
     WARNING_STOPS_NOT_REACHED,
+    WARNING_WAYS_AFTER_END,
+    WARNING_WAYS_BEFORE_START,
     WARNING_WAYS_NOT_USED,
 } from "./engine/codes.js"
 import { refreshMapData } from "./downloadTriggers.js"
@@ -177,6 +179,33 @@ const processRouteWarnings = (data) => {
             child.querySelector("button.secondary").onclick = () => {
                 // deselect all
                 removeMembersList(warning.extra)
+            }
+
+            editWarnings.appendChild(child)
+        } else if (warning.code === WARNING_WAYS_AFTER_END || warning.code === WARNING_WAYS_BEFORE_START) {
+            // the route likely ends (or starts) in the wrong place: extra[0] is
+            // where those ways lead, which can be made the end (or the start)
+            const atEnd = warning.code === WARNING_WAYS_AFTER_END
+            const child = createElementFromHTML(`
+            <div class="warning warning-${severityText}">
+                <div class="warning-message">${escapeHtml(warning.message)}</div>
+                <div class="btn-group-vertical ms-2">
+                    <button class="btn primary btn-primary">Show me</button>
+                    <button class="btn secondary btn-outline-primary">Set <b>${atEnd ? "END" : "START"}</b> there</button>
+                </div>
+            </div>`)
+
+            child.querySelector("button.primary").onclick = () => {
+                // show me
+                const way = session.ways[warning.extra[0]]
+                if (way) showOnMap(way.midpoint, 17)
+            }
+
+            child.querySelector("button.secondary").onclick = () => {
+                const way = session.ways[warning.extra[0]]
+                if (!way) return
+                if (atEnd) session.commit(endpointEntry("Set end", "stop", session.stopWay, way))
+                else session.commit(endpointEntry("Set start", "start", session.startWay, way))
             }
 
             editWarnings.appendChild(child)

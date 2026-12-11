@@ -242,6 +242,58 @@ test("a member way off the route is reported", async () => {
     assert.deepEqual(route.warnings[0], { severity: 1, code: "ways_not_used", message: "Some ways are not used", extra: ["13"] })
 })
 
+// The relation's way members in another order, as when a way is added at the
+// end of the list instead of in its place.
+const reordered = (wayIds) => {
+    const definition = street()
+    const members = definition.relations[1].members.filter(([type]) => type !== "way")
+    definition.relations[1].members = [...members, ...wayIds.map((id) => ["way", id, ""])]
+    return definition
+}
+
+test("ways that go on past a misplaced end are said to, and not listed as unused", async () => {
+    // the last way of the list is the middle one, so the route ends there
+    const { engine, query } = await load(reordered([10, 12, 11]))
+    assert.equal(query.stopWay.id, "11")
+    const route = await engine.call("calc_route", calcInput(1, query))
+
+    assert.deepEqual(wayIds(route), ["10", "11"])
+    const codes = route.warnings.map((w) => w.code)
+    assert.ok(!codes.includes("ways_not_used"), "Deselect all would take them off the route")
+    assert.deepEqual(route.warnings[0], { severity: 1, code: "ways_after_end", message: "Some ways go on past the end", extra: ["12"] })
+
+    // at the end it suggests, the route takes every way
+    const fixed = await engine.call("calc_route", calcInput(1, query, { stopWay: "12" }))
+    assert.deepEqual(wayIds(fixed), ["10", "11", "12"])
+    assert.ok(!fixed.warnings.some((w) => w.code.startsWith("ways_")))
+})
+
+test("ways that lead up to a misplaced start are said to", async () => {
+    const { engine, query } = await load(reordered([11, 10, 12]))
+    assert.equal(query.startWay.id, "11")
+    const route = await engine.call("calc_route", calcInput(1, query))
+
+    assert.deepEqual(wayIds(route), ["11", "12"])
+    assert.ok(!route.warnings.some((w) => w.code === "ways_not_used"))
+    assert.deepEqual(route.warnings[0], { severity: 1, code: "ways_before_start", message: "Some ways come before the start", extra: ["10"] })
+})
+
+test("an unused way at a route that ends at a dead end is only unused", async () => {
+    // as in "a member way off the route is reported", with the side street at the end
+    const definition = street()
+    definition.relations[1].members.push(["way", 14, ""])
+    const { engine, query } = await load(definition)
+    assert.equal(query.stopWay.id, "14")
+    const route = await engine.call("calc_route", calcInput(1, query, { stopWay: "12" }))
+
+    // the route ends where the street does: the side street, a dead end too,
+    // is a wrong way, not where the route goes on
+    assert.deepEqual(
+        route.warnings.filter((w) => w.code.startsWith("ways_")).map((w) => [w.code, w.extra]),
+        [["ways_not_used", ["14"]]],
+    )
+})
+
 test("a stop the route does not pass is reported", async () => {
     const definition = street()
     definition.nodes[104] = at(3, 2)
