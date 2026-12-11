@@ -16,6 +16,10 @@ export const WARNING_WAYS_NOT_USED = "ways_not_used" // extra: the ids of the wa
 // end (or start), then the other ways of that group.
 export const WARNING_WAYS_AFTER_END = "ways_after_end"
 export const WARNING_WAYS_BEFORE_START = "ways_before_start"
+// The route goes round a loop and drives a way again the same way, only to
+// take in ways it uses nowhere else: a one-way street against the route, say.
+// Low for a short loop, high for a long one. extra: those ways.
+export const WARNING_WAYS_ONLY_IN_LOOP = "ways_only_in_loop"
 export const WARNING_END_NOT_REACHED = "end_not_reached"
 export const WARNING_STOPS_FAR_AWAY = "stops_far_away" // extra: the ids of the stops
 export const WARNING_STOPS_NOT_REACHED = "stops_not_reached" // extra: the ids of the stops

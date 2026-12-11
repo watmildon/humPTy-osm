@@ -13,6 +13,7 @@ import {
     WARNING_WAYS_AFTER_END,
     WARNING_WAYS_BEFORE_START,
     WARNING_WAYS_NOT_USED,
+    WARNING_WAYS_ONLY_IN_LOOP,
 } from "./codes.js"
 import { latLngKey } from "./geo.js"
 import { isRoundtrip } from "./relationBuilder.js"
@@ -27,7 +28,43 @@ const FAR_AWAY_THRESHOLD = 120 // meters
 // be taken as going on past the end (or leading up to the start).
 const NEAR_ROUTE_END = 500 // meters
 
+// A loop that takes in ways the route uses nowhere else is a low warning up
+// to this long, and a high one beyond.
+const SMALL_LOOP = 300 // meters
+
 const warning = (severity, code, message, extra = []) => ({ severity, code, message, extra })
+
+// The route searched for takes in as many member ways as it can. Where a
+// member can only be driven against the route, as the other carriageway of a
+// divided road, the route goes round: along the way, back along that member,
+// and along the way again. A bus drives a way twice in the same direction
+// only on a lap, which would not take in ways it uses nowhere else.
+// -> { wayIds: the ways only driven in such loops, longest: the longest loop in meters }
+const loopsForWays = (route) => {
+    const keys = route.ways.map((routeWay) => `${routeWay.way.id}:${routeWay.reversed_latLngs ? "-" : "+"}`)
+    const uses = new Map()
+    for (const routeWay of route.ways) uses.set(routeWay.way.id, (uses.get(routeWay.way.id) ?? 0) + 1)
+
+    const wayIds = new Set()
+    let longest = 0
+    const lastSeen = new Map()
+    for (const [j, key] of keys.entries()) {
+        const i = lastSeen.get(key)
+        lastSeen.set(key, j)
+        if (i === undefined) continue
+
+        // the loop: from the first drive along the way up to the second
+        const loop = route.ways.slice(i, j)
+        const inLoop = new Map()
+        for (const routeWay of loop) inLoop.set(routeWay.way.id, (inLoop.get(routeWay.way.id) ?? 0) + 1)
+        const onlyHere = [...inLoop].filter(([id, count]) => uses.get(id) === count && id !== route.ways[j].way.id).map(([id]) => id)
+        if (onlyHere.length === 0) continue
+
+        for (const id of onlyHere) wayIds.add(id)
+        longest = Math.max(longest, loop.reduce((sum, routeWay) => sum + (routeWay.way.length ?? 0), 0))
+    }
+    return { wayIds: [...wayIds], longest }
+}
 
 // Unused ways that go on from where the route ends, or lead up to where it
 // starts. That happens when the first or the last way of the relation is not
@@ -156,6 +193,17 @@ export const checkForIssues = (route, ways, endWayId, collections, relationMembe
     }
 
     if (unusedWayIds.length > 0) warnings.push(warning(SEVERITY_HIGH, WARNING_WAYS_NOT_USED, "Some ways are not used", unusedWayIds))
+
+    const loops = loopsForWays(route)
+    if (loops.wayIds.length > 0)
+        warnings.push(
+            warning(
+                loops.longest <= SMALL_LOOP ? SEVERITY_LOW : SEVERITY_HIGH,
+                WARNING_WAYS_ONLY_IN_LOOP,
+                "Some ways are only used in a loop",
+                loops.wayIds,
+            ),
+        )
 
     if (!routeWayIds.has(endWayId)) warnings.push(warning(SEVERITY_HIGH, WARNING_END_NOT_REACHED, "The stop point is not reached"))
 

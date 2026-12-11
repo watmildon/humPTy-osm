@@ -294,6 +294,57 @@ test("an unused way at a route that ends at a dead end is only unused", async ()
     )
 })
 
+// A street east along nodes 1-4 that is divided between 2 and 3: 11 is the
+// eastbound carriageway, 15 the westbound one, by way of node 9 to the north.
+// The relation has both, as when a road is split into two and both halves stay.
+const divided = (north) => ({
+    nodes: { 1: at(0), 2: at(1), 3: at(2), 4: at(3), 9: at(1.5, north), 101: at(0.5, -0.1), 102: at(2.5, -0.1) },
+    nodeTags: { 101: PLATFORM("First"), 102: PLATFORM("Second") },
+    ways: {
+        10: { nodes: [1, 2], tags: ROAD },
+        11: { nodes: [2, 3], tags: { ...ROAD, oneway: "yes" } },
+        15: { nodes: [3, 9, 2], tags: { ...ROAD, oneway: "yes" } },
+        12: { nodes: [3, 4], tags: ROAD },
+    },
+    relations: {
+        1: {
+            tags: ROUTE_TAGS,
+            members: [
+                ["node", 101, "platform"],
+                ["node", 102, "platform"],
+                ["way", 10, ""],
+                ["way", 11, ""],
+                ["way", 15, ""],
+                ["way", 12, ""],
+            ],
+        },
+    },
+})
+
+test("a way that the route only takes in by going round a loop is reported, as low when the loop is short", async () => {
+    const { engine, query } = await load(divided(0.5))
+    const route = await engine.call("calc_route", calcInput(1, query))
+
+    // round the divided part and along it again, to take in the other carriageway
+    assert.deepEqual(wayIds(route), ["10", "11", "15", "11", "12"])
+    assert.deepEqual(route.warnings[0], { severity: 0, code: "ways_only_in_loop", message: "Some ways are only used in a loop", extra: ["15"] })
+
+    // without it, no loop
+    const fixed = await engine.call("calc_route", calcInput(1, query, { deselect: new Set(["15"]) }))
+    assert.deepEqual(wayIds(fixed), ["10", "11", "12"])
+    assert.ok(!fixed.warnings.some((w) => w.code === "ways_only_in_loop"))
+})
+
+test("a long loop to take in a way is a high warning", async () => {
+    const { engine, query } = await load(divided(3))
+    const route = await engine.call("calc_route", calcInput(1, query))
+
+    assert.deepEqual(wayIds(route), ["10", "11", "15", "11", "12"])
+    const warning = route.warnings.find((w) => w.code === "ways_only_in_loop")
+    assert.equal(warning.severity, 1)
+    assert.deepEqual(warning.extra, ["15"])
+})
+
 test("a stop the route does not pass is reported", async () => {
     const definition = street()
     definition.nodes[104] = at(3, 2)

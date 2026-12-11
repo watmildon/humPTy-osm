@@ -16,6 +16,7 @@ import {
     WARNING_WAYS_AFTER_END,
     WARNING_WAYS_BEFORE_START,
     WARNING_WAYS_NOT_USED,
+    WARNING_WAYS_ONLY_IN_LOOP,
 } from "./engine/codes.js"
 import { refreshMapData } from "./downloadTriggers.js"
 import { onDraftSaveFailure, saveCurrentDraft } from "./draftSaver.js"
@@ -135,10 +136,11 @@ const processRelationTags = (data) => {
 
 // --- the route ---
 
-// Takes ways off the route, except its first and last way.
-const removeMembersList = (wayIds) => {
+// Takes ways off the route, except its first and last way. what: the kind of
+// ways, for the undo button ("unused").
+const removeMembersList = (wayIds, what) => {
     const pieces = wayIds.filter((wayId) => wayId !== session.startWay.id && wayId !== session.stopWay.id).map((wayId) => session.ways[wayId])
-    session.commit(waysEntry(pieces.length === 1 ? "Deselect unused way" : `Deselect ${pieces.length} unused ways`, pieces, false))
+    session.commit(waysEntry(pieces.length === 1 ? `Deselect ${what} way` : `Deselect ${pieces.length} ${what} ways`, pieces, false))
 }
 
 const processRouteWarnings = (data) => {
@@ -159,13 +161,13 @@ const processRouteWarnings = (data) => {
 
         highestSeverityLevel = Math.max(highestSeverityLevel, severityLevel)
 
-        if (warning.code === WARNING_WAYS_NOT_USED) {
+        if (warning.code === WARNING_WAYS_NOT_USED || warning.code === WARNING_WAYS_ONLY_IN_LOOP) {
             const child = createElementFromHTML(`
             <div class="warning warning-${severityText}">
                 <div class="warning-message">${escapeHtml(warning.message)}</div>
                 <div class="btn-group-vertical ms-2">
                     <button class="btn primary btn-primary">Show me</button>
-                    <button class="btn secondary btn-outline-danger">Deselect all</button>
+                    <button class="btn secondary btn-outline-danger">${warning.extra.length === 1 ? "Deselect" : "Deselect all"}</button>
                 </div>
             </div>`)
 
@@ -178,7 +180,7 @@ const processRouteWarnings = (data) => {
 
             child.querySelector("button.secondary").onclick = () => {
                 // deselect all
-                removeMembersList(warning.extra)
+                removeMembersList(warning.extra, warning.code === WARNING_WAYS_ONLY_IN_LOOP ? "looped" : "unused")
             }
 
             editWarnings.appendChild(child)
