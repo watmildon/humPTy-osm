@@ -326,6 +326,11 @@ const ARROWS = [
 // [image name, loaded SVG, width in pixels], of the pins that could be loaded
 let loadedPins = []
 
+// Where a pin can be shown from on the page, such as "start": the data: URL it
+// was loaded from, which shows at once; or its file, before it has loaded.
+export const pinSource = (name) =>
+    loadedPins.find(([pin]) => pin === name)?.[1].src ?? PINS.find(([pin]) => pin === name)[1]
+
 // Draws every image for the screen's pixel density now, replacing what there was.
 const drawImages = () => {
     const density = window.devicePixelRatio || 1

@@ -1,6 +1,6 @@
 // Page entry point.
 import { config } from "../../config.js"
-import { completeLogin, fetchUser, loginAvailable, logout } from "./auth.js"
+import { completeLogin, fetchUser, getAccessToken, loginAvailable, logout } from "./auth.js"
 import { showMessage } from "./messageBox.js"
 import { applySettings } from "./settings.js"
 import { readStartParams } from "./core/startParams.js"
@@ -11,43 +11,6 @@ import { escapeHtml } from "./core/text.js"
 const loginError = await completeLogin()
 
 applySettings().catch((error) => console.error(error))
-
-// The parts of the editor. Each listens to the session (session.js), so they
-// are all loaded here: what is on the map, the two queues, and the panel over
-// the map with its three views.
-await import("./waysLayer.js")
-await import("./busStopsLayer.js")
-await import("./waysEndpoint.js")
-await import("./antPathLayer.js")
-await import("./waysRoute.js")
-await import("./downloadTriggers.js")
-await import("./edits.js")
-const { wantSubmit } = await import("./views.js")
-const { loadRelation, prefillRelationId } = await import("./loadView.js")
-await import("./routeFinder.js")
-await import("./editView.js")
-const { updateUploadButton } = await import("./submitView.js")
-const { loginAndReturn } = await import("./loginReturn.js")
-
-// What the address asks for (see core/startParams.js): that is how a link
-// opens a relation, and how the page comes back from signing in.
-{
-    const start = readStartParams(window.location.search)
-    if (start.relationId !== null) prefillRelationId(start.relationId)
-
-    if (start.hasUploadFlag) {
-        const url = new URL(window.location.href)
-        url.searchParams.delete("upload")
-        window.history.replaceState(null, "", url)
-    }
-
-    if (start.load) {
-        wantSubmit(start.submit)
-        loadRelation(start.relationId, { restoreDraft: true })
-    }
-}
-
-if (loginError) showMessage("danger", "Sign-in failed", escapeHtml(loginError))
 
 // links to the source code of this deployment
 for (const item of document.querySelectorAll("[data-repository-link]")) {
@@ -74,7 +37,8 @@ const renderUser = (user) => {
         rest.className = "d-none d-sm-inline"
         rest.innerText = " with OpenStreetMap"
         button.appendChild(rest)
-        button.onclick = () => loginAndReturn()
+        // imported here, not at the top: it needs the editor, which loads below
+        button.onclick = async () => (await import("./loginReturn.js")).loginAndReturn()
         userBox.appendChild(button)
         return
     }
@@ -131,9 +95,10 @@ const renderUser = (user) => {
     signOut.type = "button"
     signOut.className = "dropdown-item"
     signOut.innerText = "Sign Out"
-    signOut.onclick = () => {
+    signOut.onclick = async () => {
         logout()
         renderUser(null)
+        const { updateUploadButton } = await import("./submitView.js")
         updateUploadButton()
     }
     item(signOut)
@@ -141,6 +106,67 @@ const renderUser = (user) => {
     userBox.appendChild(menu)
 }
 
-renderUser(await fetchUser())
+// Signed in, until OpenStreetMap says who it is: the person symbol, so that
+// "Sign In" does not show for a moment first.
+const renderChecking = () => {
+    userBox.innerHTML = ""
+    userBox.classList.remove("dropdown")
+    const placeholder = document.createElement("button")
+    placeholder.type = "button"
+    placeholder.className = "btn btn-sm btn-light user-toggle d-inline-flex align-items-center"
+    placeholder.disabled = true
+    placeholder.setAttribute("aria-label", "Checking your OpenStreetMap account")
+    const icon = document.createElement("span")
+    icon.className = "ph ph-person"
+    placeholder.appendChild(icon)
+    userBox.appendChild(placeholder)
+}
+
+// The navbar is drawn before the editor is loaded below, which takes a while
+// on a first visit. Signed out, "Sign In" needs no request; signed in, the
+// account is asked for now and shown when it comes.
+if (getAccessToken()) renderChecking()
+else renderUser(null)
+const userRequest = fetchUser()
+userRequest.then(renderUser)
+
+// The parts of the editor. Each listens to the session (session.js), so they
+// are all loaded here: what is on the map, the two queues, and the panel over
+// the map with its three views.
+await import("./waysLayer.js")
+await import("./busStopsLayer.js")
+await import("./waysEndpoint.js")
+await import("./antPathLayer.js")
+await import("./waysRoute.js")
+await import("./downloadTriggers.js")
+await import("./edits.js")
+const { wantSubmit } = await import("./views.js")
+const { loadRelation, prefillRelationId } = await import("./loadView.js")
+await import("./routeFinder.js")
+await import("./editView.js")
+const { updateUploadButton } = await import("./submitView.js")
+await import("./loginReturn.js") // so "Sign In" does not wait for it
+
+// What the address asks for (see core/startParams.js): that is how a link
+// opens a relation, and how the page comes back from signing in.
+{
+    const start = readStartParams(window.location.search)
+    if (start.relationId !== null) prefillRelationId(start.relationId)
+
+    if (start.hasUploadFlag) {
+        const url = new URL(window.location.href)
+        url.searchParams.delete("upload")
+        window.history.replaceState(null, "", url)
+    }
+
+    if (start.load) {
+        wantSubmit(start.submit)
+        loadRelation(start.relationId, { restoreDraft: true })
+    }
+}
+
+if (loginError) showMessage("danger", "Sign-in failed", escapeHtml(loginError))
+
 // fetchUser clears a token that OpenStreetMap no longer accepts
+await userRequest
 updateUploadButton()

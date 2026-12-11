@@ -2,7 +2,7 @@
 // moves them.
 import { endpointEntry } from "./core/history.js"
 import { openInOpenStreetMap, openPopup } from "./map.js"
-import { showEndpoints } from "./mapView.js"
+import { pinSource, showEndpoints } from "./mapView.js"
 import { session } from "./session.js"
 
 let closePopup = null
@@ -33,20 +33,21 @@ function clearPopup() {
 export function showContextMenu(latLng, way) {
     clearPopup()
 
+    // The map's own copies of the pins, already loaded, so they show at once.
     closePopup = openPopup(
         latLng,
         `
             <div class="btn-group text-center">
                 <button class="btn btn-sm btn-light d-flex flex-column align-items-center" id="ep-set-start">
-                    <img class="mb-1" src="static/img/pins/start.svg" width="24" alt="">
+                    <img class="mb-1" src="${pinSource("start")}" width="24" height="24" alt="">
                     <div>Set <b>START</b></div>
                 </button>
                 <button class="btn btn-sm btn-light d-flex flex-column align-items-center" id="ep-set-stop">
-                    <img class="mb-1" src="static/img/pins/finish.svg" width="24" alt="">
+                    <img class="mb-1" src="${pinSource("finish")}" width="24" height="24" alt="">
                     <div>Set <b>END</b></div>
                 </button>
                 <button class="btn btn-sm btn-light d-flex flex-column align-items-center" id="ep-open-osm">
-                    <img class="mb-1" src="static/img/brands/openstreetmap.svg" width="24" alt="OpenStreetMap logo">
+                    <img class="mb-1" src="static/img/brands/openstreetmap.svg" width="24" height="24" alt="OpenStreetMap logo">
                     <div>Inspect</div>
                 </button>
             </div>`,

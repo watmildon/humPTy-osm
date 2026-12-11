@@ -70,7 +70,8 @@ const importsOf = (source) => {
         found.push({ spec: match[2], names: braces ? braces[1].split(",").map((part) => part.trim().split(/\s+as\s+/)[0]).filter(Boolean) : null })
     }
     for (const match of source.matchAll(/^\s*import\s+["']([^"']+)["']/gm)) found.push({ spec: match[1], names: null })
-    for (const match of source.matchAll(/(?:\{([^}]*)\}\s*=\s*await\s+)?import\(\s*["']([^"']+)["']\s*\)/g))
+    // const { a, b } = await import("..."): the const or let keeps a block's { from being read as the names
+    for (const match of source.matchAll(/(?:\b(?:const|let)\s*\{([^}]*)\}\s*=\s*await\s+)?import\(\s*["']([^"']+)["']\s*\)/g))
         found.push({ spec: match[2], names: match[1] ? match[1].split(",").map((part) => part.trim().split(/\s*:\s*/)[0]).filter(Boolean) : null })
     // a worker is started from a file as well
     for (const match of source.matchAll(/new\s+URL\(\s*["']([^"']+)["']\s*,\s*import\.meta\.url\s*\)/g)) found.push({ spec: match[1], names: null, worker: true })
