@@ -9,12 +9,18 @@ const redoBtn = editView.querySelector(".btn-redo")
 
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform)
 
+// What a button says on hover (see .edit-toolbar in style.css), and to screen readers.
+const describe = (button, text) => {
+    button.dataset.tip = text
+    button.setAttribute("aria-label", text)
+}
+
 const updateButtons = () => {
     const { undoLabel, redoLabel } = session
     undoBtn.disabled = undoLabel === null
     redoBtn.disabled = redoLabel === null
-    undoBtn.title = undoLabel === null ? "Nothing to undo" : `Undo: ${undoLabel} (${isMac ? "⌘Z" : "Ctrl+Z"})`
-    redoBtn.title = redoLabel === null ? "Nothing to redo" : `Redo: ${redoLabel} (${isMac ? "⇧⌘Z" : "Ctrl+Y"})`
+    describe(undoBtn, undoLabel === null ? "Nothing to undo" : `Undo: ${undoLabel} (${isMac ? "⌘Z" : "Ctrl+Z"})`)
+    describe(redoBtn, redoLabel === null ? "Nothing to redo" : `Redo: ${redoLabel} (${isMac ? "⇧⌘Z" : "Ctrl+Y"})`)
 }
 
 session.on("history", updateButtons)

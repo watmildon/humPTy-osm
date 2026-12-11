@@ -288,15 +288,21 @@ const startOver = () => {
 
 editStartOverBtn.onclick = startOver
 
+// The refresh button turns into a spinner while the map data downloads.
+const refreshTip = editRefreshBtn.dataset.tip
+const showRefreshing = (busy) => {
+    editRefreshBtn.querySelector(".ph").classList.toggle("d-none", busy)
+    editRefreshBtn.querySelector(".spinner-border").classList.toggle("d-none", !busy)
+    editRefreshBtn.dataset.tip = busy ? "Refreshing the map data…" : refreshTip
+}
+
 // Downloads the map data again (the same cells) and keeps the changes and
 // what can be undone: to pick up what was changed on OpenStreetMap in the
 // meantime, as after a conflict on upload.
 editRefreshBtn.onclick = () => {
     const buttons = [editBackBtn, editStartOverBtn, editRefreshBtn]
     for (const button of buttons) button.disabled = true
-
-    const defaultInnerText = editRefreshBtn.innerText
-    editRefreshBtn.innerText = "Refreshing..."
+    showRefreshing(true)
 
     refreshMapData()
         .catch((error) => {
@@ -304,7 +310,7 @@ editRefreshBtn.onclick = () => {
             showMessage("danger", "Refreshing the map data failed", escapeHtml(describeError(error)))
         })
         .finally(() => {
-            editRefreshBtn.innerText = defaultInnerText
+            showRefreshing(false)
             for (const button of buttons) button.disabled = false
         })
 }

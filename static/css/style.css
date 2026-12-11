@@ -95,6 +95,69 @@
   line-height: 1;
 }
 
+/* The edit view's buttons: one bar of icons. Each says what it does on hover
+   or keyboard focus, from its data-tip. Disabled buttons say it too (Bootstrap
+   turns their pointer events off). The tips of the outer buttons are lined up
+   with the bar's ends, so that they stay inside the menu. */
+
+.edit-toolbar .btn {
+  position: relative;
+  flex: 1 1 0;
+  padding: .45rem 0;
+  font-size: 1.05rem;
+  line-height: 1;
+}
+
+.edit-toolbar .btn:disabled {
+  pointer-events: auto;
+  cursor: default;
+}
+
+.edit-toolbar .btn-start-over:not(:disabled):hover {
+  color: #fff;
+  background-color: var(--bs-danger);
+  border-color: var(--bs-danger);
+}
+
+.edit-toolbar .spinner-border {
+  width: 1em;
+  height: 1em;
+  border-width: .15em;
+  vertical-align: -0.14em;
+}
+
+.edit-toolbar .btn[data-tip]:hover::after,
+.edit-toolbar .btn[data-tip]:focus-visible::after {
+  content: attr(data-tip);
+  position: absolute;
+  z-index: 10;
+  top: calc(100% + 4px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 200px;
+  padding: 3px 7px;
+  border-radius: 4px;
+  background: #212529;
+  color: #fff;
+  font-size: .75rem;
+  line-height: 1.3;
+  text-align: left;
+  white-space: normal;
+  pointer-events: none;
+}
+
+.edit-toolbar .btn[data-tip]:nth-child(-n + 2)::after {
+  left: 0;
+  transform: none;
+}
+
+.edit-toolbar .btn[data-tip]:nth-last-child(-n + 2)::after {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+
 .btn-load {
   padding: 0;
   min-height: calc(.375rem * 2 + 1.5em);
@@ -467,19 +530,39 @@
   mask-image: url("../img/icons/arrow_left.svg");
 }
 
+.ph-undo,
+.ph-redo {
+  -webkit-mask-image: url("../img/icons/undo.svg");
+  mask-image: url("../img/icons/undo.svg");
+}
+
+.ph-redo {
+  transform: scaleX(-1);
+}
+
+.ph-download {
+  -webkit-mask-image: url("../img/icons/arrow_down_to_down_bracket.svg");
+  mask-image: url("../img/icons/arrow_down_to_down_bracket.svg");
+}
+
+.ph-trash {
+  -webkit-mask-image: url("../img/icons/trash_can.svg");
+  mask-image: url("../img/icons/trash_can.svg");
+}
+
 .ph-stop-bus {
-  -webkit-mask-image: url("../img/icons/person_boarding_bus_with_destination_display.svg");
-  mask-image: url("../img/icons/person_boarding_bus_with_destination_display.svg");
+  -webkit-mask-image: url("../img/icons/bus_with_destination_display.svg");
+  mask-image: url("../img/icons/bus_with_destination_display.svg");
 }
 
 .ph-stop-trolleybus {
-  -webkit-mask-image: url("../img/icons/person_boarding_bus_with_destination_display_and_pantograph.svg");
-  mask-image: url("../img/icons/person_boarding_bus_with_destination_display_and_pantograph.svg");
+  -webkit-mask-image: url("../img/icons/bus_with_destination_display_and_pantograph.svg");
+  mask-image: url("../img/icons/bus_with_destination_display_and_pantograph.svg");
 }
 
 .ph-stop-tram {
-  -webkit-mask-image: url("../img/icons/person_boarding_tram_with_destination_display_and_pantograph_on_tram_track.svg");
-  mask-image: url("../img/icons/person_boarding_tram_with_destination_display_and_pantograph_on_tram_track.svg");
+  -webkit-mask-image: url("../img/icons/tram_with_destination_display_and_pantograph_on_tram_track.svg");
+  mask-image: url("../img/icons/tram_with_destination_display_and_pantograph_on_tram_track.svg");
 }
 
 .warning-message::before {

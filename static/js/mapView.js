@@ -253,11 +253,21 @@ document.addEventListener("visibilitychange", animateRoute)
 
 // --- images and layers ---
 
-// An arrowhead pointing right (along the line), size pixels long.
-const arrowImage = (color, size = 12) => {
-    const scale = 2
+// The images on the map are drawn at the pixel density of the screen, and
+// again when it changes (browser zoom, or the window moved to another
+// screen). Drawn denser and shrunk by the map, small symbols come out jagged;
+// drawn less dense and enlarged, they come out blurred.
+
+// A square canvas for an image size pixels wide, and its pixels per pixel.
+const imageCanvas = (size, density) => {
     const canvas = document.createElement("canvas")
-    canvas.width = canvas.height = size * scale
+    canvas.width = canvas.height = Math.max(1, Math.round(size * density))
+    return [canvas, canvas.width / size]
+}
+
+// An arrowhead pointing right (along the line), size pixels long.
+const arrowImage = (color, density, size = 12) => {
+    const [canvas, scale] = imageCanvas(size, density)
     const context = canvas.getContext("2d")
     context.scale(scale, scale)
     context.fillStyle = color
@@ -270,10 +280,8 @@ const arrowImage = (color, size = 12) => {
     return [context.getImageData(0, 0, canvas.width, canvas.height), { pixelRatio: scale }]
 }
 
-// An SVG file as a square image, size pixels wide. It is drawn at three
-// times that, to stay sharp on dense screens.
-const addSvgImage = async (name, url, size) => {
-    const scale = 3
+// An SVG file, ready to be drawn.
+const loadSvg = async (url) => {
     // The file is fetched and handed over as a data: URL that says it is SVG,
     // so that it also works on a server that does not send the SVG content
     // type. (Not a blob: URL, which the page's content security policy blocks.)
@@ -288,32 +296,77 @@ const addSvgImage = async (name, url, size) => {
         image.onerror = () => reject(new Error(`Could not read ${url}`))
         image.src = dataUrl
     })
+    return image
+}
 
-    const canvas = document.createElement("canvas")
-    canvas.width = canvas.height = size * scale
+// A loaded SVG file as a square image, size pixels wide.
+const svgImage = (image, size, density) => {
+    const [canvas, scale] = imageCanvas(size, density)
     const context = canvas.getContext("2d")
     context.drawImage(image, 0, 0, canvas.width, canvas.height)
-    map.addImage(name, context.getImageData(0, 0, canvas.width, canvas.height), { pixelRatio: scale })
+    return [context.getImageData(0, 0, canvas.width, canvas.height), { pixelRatio: scale }]
 }
 
 // [image name, file, width in pixels]: a stop that is not part of the route is drawn smaller
 const PINS = [
     ...STOP_KINDS.flatMap((kind) => [
-        [stopImage(kind, true), `static/img/pins/stop_${kind}_on.svg`, 24],
-        [stopImage(kind, false), `static/img/pins/stop_${kind}_off.svg`, 20],
+        [stopImage(kind, true), `static/img/pins/stop_${kind}_on.svg`, 26],
+        [stopImage(kind, false), `static/img/pins/stop_${kind}_off.svg`, 22],
     ]),
     ["start", "static/img/pins/start.svg", 26],
     ["finish", "static/img/pins/finish.svg", 26],
 ]
 
+// [image name, colour]
+const ARROWS = [
+    ["arrow-member", "darkred"],
+    ["arrow-other", "#000"],
+]
+
+// [image name, loaded SVG, width in pixels], of the pins that could be loaded
+let loadedPins = []
+
+// Draws every image for the screen's pixel density now, replacing what there was.
+const drawImages = () => {
+    const density = window.devicePixelRatio || 1
+    const images = [
+        ...ARROWS.map(([name, color]) => [name, ...arrowImage(color, density)]),
+        ...loadedPins.map(([name, image, size]) => [name, ...svgImage(image, size, density)]),
+    ]
+    for (const [name, data, options] of images) {
+        if (map.hasImage(name)) map.removeImage(name)
+        map.addImage(name, data, options)
+    }
+}
+
+// Draws the images again when the pixel density changes.
+const redrawOnDensityChange = () => {
+    matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`).addEventListener(
+        "change",
+        () => {
+            drawImages()
+            redrawOnDensityChange()
+        },
+        { once: true },
+    )
+}
+
 const hover = ["boolean", ["feature-state", "hover"], false]
 const isMember = ["boolean", ["get", "member"], false]
 
 mapReady.then(async () => {
-    map.addImage("arrow-member", ...arrowImage("darkred"))
-    map.addImage("arrow-other", ...arrowImage("#000"))
     // a pin that cannot be loaded is missing from the map; the rest still works
-    await Promise.all(PINS.map((pin) => addSvgImage(...pin).catch((error) => console.error(error))))
+    const pins = await Promise.all(
+        PINS.map(([name, url, size]) =>
+            loadSvg(url).then(
+                (image) => [name, image, size],
+                (error) => console.error(error),
+            ),
+        ),
+    )
+    loadedPins = pins.filter(Boolean)
+    drawImages()
+    redrawOnDensityChange()
 
     map.addSource("ways", { type: "geojson", data: data.ways, promoteId: "id" })
     map.addSource("route", { type: "geojson", data: data.route })
