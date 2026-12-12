@@ -10,7 +10,10 @@ const SCOPES = "read_prefs write_api"
 const OSM_WEBSITE = "https://www.openstreetmap.org"
 const OSM_API = "https://api.openstreetmap.org/api"
 
-const redirectUri = () => window.location.origin + window.location.pathname
+const redirectUri = () => {
+    const path = window.location.pathname.replace(/index\.html$/, "")
+    return window.location.origin + path
+}
 
 const base64Url = (bytes) =>
     btoa(String.fromCharCode(...bytes))
