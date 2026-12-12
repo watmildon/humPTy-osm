@@ -47,6 +47,7 @@ node tests/browser_smoke.mjs --overpass   # the same, downloading with Overpass
 | `test_visibility.mjs` | Which ways and stops are shown on the map (page code) |
 | `test_page_text.mjs` | Text and HTML made from OpenStreetMap data, including hostile names (page code) |
 | `test_start_params.mjs` | What the page's address asks for at start-up: a relation, loading it, going on to the summary (page code) |
+| `test_map_hash.mjs` | The map view in the address hash, and rejecting coordinates outside the world (page code) |
 | `test_storage_keys.mjs` | Moving what the browser stored under the old name's keys to the new ones (page code) |
 | `test_parity.mjs` | Real routes with recorded traffic, compared with stored results. Skipped without the recordings |
 

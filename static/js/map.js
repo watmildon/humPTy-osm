@@ -3,6 +3,7 @@
 // in mapView.js. Elsewhere in the page, positions are [lat, lon], as in the
 // data from the engine; MapLibre wants [lon, lat].
 import * as maplibregl from "../maplibre/maplibre-gl.mjs"
+import { readMapHash } from "./core/mapHash.js"
 import { createElementFromHTML } from "./utils.js"
 
 export const toLngLat = (latLng) => [latLng[1], latLng[0]]
@@ -15,15 +16,7 @@ const MAX_TILE_ZOOM = 19
 // --- initial view: an openstreetmap-like address hash ---
 
 function getInitialMapView() {
-    const hash = window.location.hash
-    const hashPattern = /map=(\d+)\/(-?\d+\.\d+)\/(-?\d+\.\d+)/
-
-    if (hashPattern.test(hash)) {
-        const [_, zoom, lat, lng] = hash.match(hashPattern)
-        return [Number.parseFloat(lat), Number.parseFloat(lng), Number.parseInt(zoom, 10)]
-    }
-
-    return [52.232, 21.0068, 6] // default view
+    return readMapHash(window.location.hash) ?? [52.232, 21.0068, 6] // default view
 }
 
 const [defaultLat, defaultLng, defaultZoom] = getInitialMapView()
