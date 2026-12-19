@@ -395,7 +395,7 @@ export const createEngine = ({ transport = fetchTransport, log = () => {}, route
         }
         stopIfCancelled()
 
-        const route = finalizeRoute(found, members, collections, model.tags)
+        const route = finalizeRoute(found, members, collections, model.tags, relationMembers)
         if (Object.keys(tagChanges).length > 0) route.tagChanges = tagChanges
 
         // The leftover pieces, in the order given: every way that is not

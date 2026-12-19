@@ -2192,3 +2192,57 @@ test("a conflict says which error it is, and does not name the page's buttons", 
     assert.equal(error.status, 409)
     assert.ok(!error.detail.includes("Refresh map data"), error.detail)
 })
+
+const routeWithRepeatedEnd = async (terminalRole, paired) => {
+    const oneWay = { ...ROAD, oneway: "yes" }
+    const { engine, query } = await load({
+        nodes: { 1: at(0), 2: at(1), 3: at(2), 4: at(2, 1), 5: at(1, 1), 101: at(0.5, -0.1), 102: at(1.5, 1.1), 103: paired ? at(1.97, -0.1) : at(1.5, -0.1) },
+        nodeTags: paired ? { ...STOPS, 3: { public_transport: "stop_position", bus: "yes", name: "Third" } } : STOPS,
+        ways: {
+            10: { nodes: [1, 2], tags: oneWay },
+            11: { nodes: [2, 3], tags: oneWay },
+            12: { nodes: [3, 4], tags: oneWay },
+            13: { nodes: [4, 5], tags: oneWay },
+            14: { nodes: [5, 2], tags: oneWay },
+        },
+        relations: {
+            1: {
+                tags: ROUTE_TAGS,
+                members: [
+                    ["node", 101, "platform_entry_only"],
+                    ["node", 102, "platform"],
+                    ...(paired ? [["node", 3, "stop_exit_only"]] : []),
+                    ["node", 103, terminalRole],
+                    ...[10, 11, 12, 13, 14, 11].map((id) => ["way", id, ""]),
+                ],
+            },
+        },
+    })
+    const route = await engine.call("calc_route", calcInput(1, query))
+    assert.deepEqual(wayIds(route), ["10", "11", "12", "13", "14", "11"])
+    return route
+}
+
+test("an exit-only terminus stays last when the route passes it twice", async () => {
+    const route = await routeWithRepeatedEnd("platform_exit_only", false)
+    assert.deepEqual(memberList(route).filter((member) => member.startsWith("node/")), [
+        "node/101:platform_entry_only",
+        "node/102:platform",
+        "node/103:platform_exit_only",
+    ])
+})
+
+test("an exit-only terminus moves its stop position and platform together", async () => {
+    const route = await routeWithRepeatedEnd("platform_exit_only", true)
+    assert.deepEqual(memberList(route).filter((member) => member.startsWith("node/")), [
+        "node/101:platform_entry_only",
+        "node/102:platform",
+        "node/3:stop_exit_only",
+        "node/103:platform_exit_only",
+    ])
+})
+
+test("an ordinary stop on a repeated final way still goes on the first pass", async () => {
+    const route = await routeWithRepeatedEnd("platform", false)
+    assert.deepEqual(route.busStops.map(({ platform }) => platform.id), ["101", "103", "102"])
+})

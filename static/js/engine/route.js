@@ -33,7 +33,7 @@
 // worker of its own and stops it by ending that worker (see
 // static/js/routeSearcher.js).
 import { degrees, haversineDistance, latLngKey, sameLatLng } from "./geo.js"
-import { bestOf, typedId } from "./stops.js"
+import { bestOf, isStopRole, typedId } from "./stops.js"
 import { sortStopsOnPath } from "./stopsOnPath.js"
 
 const MAX_PATH_LENGTH_FACTOR = 2.2
@@ -539,9 +539,10 @@ const search = (graph, ways, startWayId, endWayId, stopsByWay, rules, count) => 
 }
 
 // The route of a path that searchRoute found.
-// ways: Map of id -> way, the members only.
+// ways: Map of id -> way, the members only. relationMembers is the original
+// list, used only to identify a mapped exit-only terminus.
 // -> { ways: [{ way, reversed_latLngs }], latLngs, busStops, tags }
-export const finalizeRoute = (found, ways, collections, tags) => {
+export const finalizeRoute = (found, ways, collections, tags, relationMembers = []) => {
     const routeWays = found.path.map(([wayId, forward]) => ({ way: ways.get(wayId), reversed_latLngs: !forward }))
 
     const latLngs = []
@@ -563,6 +564,19 @@ export const finalizeRoute = (found, ways, collections, tags) => {
         routeStops.push(collection)
     }
 
+    // Keep the relation's exit-only terminus on the final pass if it can
+    // actually be served there. Ordinary stops still use the first pass.
+    const terminal = relationMembers.findLast((member) => isStopRole(member.role))
+    if (terminal?.role.endsWith("_exit_only") && found.finalPassStops?.length) {
+        const key = typedId(terminal)
+        const index = routeStops.findIndex((collection) =>
+            (!collection.entryExit || collection.entryExit === "exit_only") &&
+            found.finalPassStops.includes(typedId(bestOf(collection))) &&
+            [collection.stop, collection.platform].some((element) => element && typedId(element) === key),
+        )
+        if (index >= 0 && index < routeStops.length - 1) routeStops.push(...routeStops.splice(index, 1))
+    }
+
     return { ways: routeWays, latLngs: latLngs, busStops: routeStops, tags: tags }
 }
 
@@ -579,7 +593,8 @@ export const stopsOnFirstWay = (found) => new Set(found.visitedStops.filter(([, 
 // against it]], doubledBack: the ids of the ways the path drives one way and
 // then back the other without reaching a member stop in between (see below),
 // stopped: whether the search gave up at its limit, so that the path is the
-// best it had by then and maybe not the best there is }. Stops go by type and
+// best it had by then and maybe not the best there is, finalPassStops: stops
+// the last pass of a repeated ending way can serve on the kerb side }. Stops go by type and
 // id: a node and a way can have the same number.
 // ways: Map of id -> way, the members only.
 // restrictions: the turn restrictions that hold for the route's vehicles (see
@@ -655,7 +670,17 @@ export const searchRoute = (ways, startWayId, endWayId, collections, restriction
         path.push([node.way.id, node.isStart])
         if (node.opposite.uTurnTo?.has(bestPath.path[i + 1])) path.push([node.way.id, !node.isStart])
     }
-    return { path, visitedStops: [...bestPath.visitedStops, ...bestPath.almostVisitedStops], brokenRestrictions, doubledBack: [...doubledBack], stopped: steps.stopped }
+    const finalNode = bestPath.path.at(-1)
+    const finalPassStops = []
+    if (finalNode?.way.id === endWayId && bestPath.path.slice(0, -1).some((node) => node.way.id === endWayId)) {
+        const finalNodes = new Set(finalNode.way.latLngs.map(latLngKey))
+        const [onKerb] = stopsAt(finalNode, stopsByWay)
+        for (const entry of onKerb) {
+            const stop = entry.collection.stop
+            if (!stop || finalNodes.has(latLngKey(stop.latLng))) finalPassStops.push(stopId(entry))
+        }
+    }
+    return { path, visitedStops: [...bestPath.visitedStops, ...bestPath.almostVisitedStops], brokenRestrictions, doubledBack: [...doubledBack], stopped: steps.stopped, finalPassStops }
 }
 
 // Searches, and makes the route of what was found.
