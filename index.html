@@ -175,10 +175,11 @@
 
             <div>
               <div class="btn-group w-100 edit-finish" role="group" aria-label="Finish or export">
-                <button class="btn btn-primary btn-next" disabled>Finish editing</button>
+                <button class="btn btn-primary btn-next" aria-describedby="edit-finish-reason" disabled>Finish editing</button>
                 <button class="btn btn-outline-primary btn-export flex-grow-0" disabled aria-label="Download your changes as an .osc file"
                   title="Download your changes as an .osc file, to finish them in another editor such as JOSM"><span class="ph ph-floppy" aria-hidden="true"></span></button>
               </div>
+              <p class="small mb-0" id="edit-finish-reason" role="status"></p>
             </div>
           </div>
         </div>

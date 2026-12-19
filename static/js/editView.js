@@ -45,14 +45,17 @@ const editDraftNotice = document.getElementById("edit-draft-notice")
 const editFinish = document.querySelector("#view-edit .edit-finish")
 const editSubmitBtn = editFinish.querySelector(".btn-next")
 const editExportBtn = editFinish.querySelector(".btn-export")
+const editFinishReason = document.getElementById("edit-finish-reason")
 
 // Finishing (on to the summary and the upload) needs a route without high
 // warnings. Exporting the .osc file only needs a route, with a change in it:
 // it is the way out when the editor cannot get a route right, to finish it in
 // another editor.
-const setFinishButtons = ({ canFinish, canExport }) => {
+const setFinishButtons = ({ canFinish, canExport, reason = "" }) => {
     editSubmitBtn.disabled = !canFinish
     editExportBtn.disabled = !canExport
+    const message = canExport && reason ? `${reason} You can download an .osc file to continue in another editor.` : reason
+    if (editFinishReason.textContent !== message) editFinishReason.textContent = message
 }
 
 // --- unsaved changes ---
@@ -280,7 +283,17 @@ const processRouteWarnings = (data) => {
     // the failures of a calculation come without a route
     const canFinish = highestSeverityLevel === SEVERITY_LOW && data.relationCheck !== "pending"
     const canExport = Boolean(data.ways) && highestSeverityLevel !== SEVERITY_UNCHANGED
-    setFinishButtons({ canFinish, canExport })
+    let reason = ""
+    if (!canFinish) {
+        if (highestSeverityLevel === SEVERITY_UNCHANGED) {
+            reason = "There are no changes to finish."
+        } else if (highestSeverityLevel >= SEVERITY_HIGH) {
+            reason = "Resolve the route errors before finishing."
+        } else {
+            reason = "Wait for the checks on split ways to finish."
+        }
+    }
+    setFinishButtons({ canFinish, canExport, reason })
 
     // The summary stays open through changes made while it is shown, as long
     // as the route can still be finished: only the edit view shows what
@@ -339,7 +352,8 @@ session.on("route", ({ route, error, pending }) => {
         // a route on its way keeps the summary open (see processRouteWarnings);
         // without one coming, there is nothing to sum up
         if (currentView() === "submit" && !pending) switchView("edit")
-        setFinishButtons({ canFinish: false, canExport: false })
+        const reason = pending ? "Wait for the route to finish calculating." : "Calculate a route before finishing."
+        setFinishButtons({ canFinish: false, canExport: false, reason })
 
         // the warnings shown are about the route that has gone
         for (const button of editWarnings.querySelectorAll("button")) button.disabled = true
