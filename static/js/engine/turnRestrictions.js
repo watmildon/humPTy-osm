@@ -60,6 +60,8 @@ export const busRestriction = (tags) => {
 // several to ways (no_exit) gives one for each pair.
 // relations: as Overpass and the OpenStreetMap API give them in JSON.
 // ways: Map of piece id -> { nodes }; idMap: Map of way id -> its piece ids, in order.
+// A no_u_turn from a way back onto the same way, with a via node, forbids
+// turning round there: its from and to are the same piece, driven either way.
 export const buildTurnRestrictions = (relations, ways, idMap) => {
     // the way's first and last node, or null for a way that is not there or is closed
     const endsOf = (wayId) => {
@@ -136,8 +138,8 @@ export const buildTurnRestrictions = (relations, ways, idMap) => {
             for (const toWay of to) {
                 const leave = pieceAt(toWay, through.exit, false)
                 if (!leave) continue
-                // back along the way it came, on the spot: not a turn the search makes
-                if (through.steps.length === 0 && leave[0] === through.arrive[0]) continue
+                // back along the way it came, on the spot: a turn only no_u_turn can mean
+                if (through.steps.length === 0 && leave[0] === through.arrive[0] && restriction.value !== "no_u_turn") continue
                 restrictions.push({ id: relation.id, kind: restriction.kind, value: restriction.value, from: through.arrive, via: through.steps, to: leave })
             }
         }

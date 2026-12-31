@@ -345,6 +345,18 @@
       "description": "Buses can turn around here"
     },
     {
+      "key": "highway",
+      "value": "turning_loop",
+      "object_types": ["node"],
+      "description": "Buses and trolleybuses can turn around here"
+    },
+    {
+      "key": "highway",
+      "value": "mini_roundabout",
+      "object_types": ["node"],
+      "description": "Buses and trolleybuses can turn around here where the route has no other way to take"
+    },
+    {
       "key": "railway",
       "value": "tram",
       "object_types": ["way"],

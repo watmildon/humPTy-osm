@@ -51,7 +51,11 @@ const RESTRICTIONS_OUT = ".t out body qt;.t out count;"
 // railway=tram_stop.
 export const TRAM_TRACK = ["tram", "light_rail"]
 
-// Parts, each ended by a count: ways, their nodes, turning circles, stops and
+// The highway tags of the nodes where a route of this type can turn round (see
+// turnPoints.js).
+export const turnInPlaceHighways = (routeType) => routeType === "bus" ? ["turning_circle", "turning_loop", "mini_roundabout"] : ["turning_circle"]
+
+// Parts, each ended by a count: ways, their nodes, turn-round nodes, stops and
 // platforms, stop areas, stop area platforms, stop area stop positions. For a
 // bus route there is an eighth: the turn restrictions of the ways (see
 // turnRestrictions.js), which are picked up while the ways are at hand, and
@@ -86,6 +90,7 @@ export const buildQuery = (cellBbs, cellBbsExpanded, timeout, routeType) => {
             "out tags center qt;"
     } else throw new Error(`Unsupported route type '${routeType}'`)
 
+    const turnHighways = turnInPlaceHighways(routeType)
     return (
         `[out:json][timeout:${timeout}];` +
         `(${each(cellBbs, waysFilter)});` +
@@ -95,7 +100,7 @@ export const buildQuery = (cellBbs, cellBbsExpanded, timeout, routeType) => {
         ">;" +
         "out skel qt;" +
         "out count;" +
-        `(${each(cellBbs, (bb) => `node[highway=turning_circle](${bb});`)});` +
+        `(${each(cellBbs, (bb) => turnHighways.map((tag) => `node[highway=${tag}](${bb});`).join(""))});` +
         "out tags qt;" +
         "out count;" +
         each(cellBbsExpanded, stopsFilter) +
@@ -261,9 +266,14 @@ const splitWayOnIntersection = (way, nodeCounts) => {
 
 // Cuts the ways at the nodes they share. Returns:
 //   pieces: the ways' pieces, with "id" and "nodes" replaced, and turnInPlaceStart/End
+//     and miniRoundaboutStart/End
 //   connectedTo: Map of piece id -> Set of the piece ids it shares a node with
 //   idMap: Map of OSM way id -> piece ids, in order
+// turnInPlaceNodes: Map of node id -> its highway tag, one of turnInPlaceHighways
 const organizeWays = (ways, turnInPlaceNodes) => {
+    const isMiniRoundabout = (node) => turnInPlaceNodes.get(node) === "mini_roundabout"
+    const isTurnInPlace = (node) => turnInPlaceNodes.has(node) && !isMiniRoundabout(node)
+
     const nodeCounts = new Map()
     for (const way of ways) for (const node of way.nodes) nodeCounts.set(node, (nodeCounts.get(node) ?? 0) + 1)
 
@@ -283,8 +293,10 @@ const organizeWays = (ways, turnInPlaceNodes) => {
                 ...way,
                 id: id,
                 nodes: segment,
-                turnInPlaceStart: turnInPlaceNodes.has(segment[0]),
-                turnInPlaceEnd: turnInPlaceNodes.has(segment[segment.length - 1]),
+                turnInPlaceStart: isTurnInPlace(segment[0]),
+                turnInPlaceEnd: isTurnInPlace(segment[segment.length - 1]),
+                miniRoundaboutStart: isMiniRoundabout(segment[0]),
+                miniRoundaboutEnd: isMiniRoundabout(segment[segment.length - 1]),
             })
             pieceIds.push(id)
             connectedTo.set(id, new Set())
@@ -580,7 +592,7 @@ export class Overpass {
             (e) => isRoutable(e.tags, routeType) || (memberWays.has(e.id) && isRoutableMember(e.tags, routeType)),
         )
         const nodesMap = new Map(nodeElements.map((e) => [e.id, e]))
-        const turnInPlaceNodes = new Set(turnInPlaceElements.map((e) => e.id))
+        const turnInPlaceNodes = new Map(turnInPlaceElements.map((e) => [e.id, e.tags?.highway]))
 
         const { pieces, connectedTo, idMap } = organizeWays(roadElements, turnInPlaceNodes)
 
@@ -601,6 +613,8 @@ export class Overpass {
                 connectedTo: [...connectedTo.get(piece.id)],
                 turn_in_place_start: piece.turnInPlaceStart,
                 turn_in_place_end: piece.turnInPlaceEnd,
+                mini_roundabout_start: piece.miniRoundaboutStart,
+                mini_roundabout_end: piece.miniRoundaboutEnd,
                 length: length,
                 midpoint: midpoint,
             })

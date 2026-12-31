@@ -129,8 +129,14 @@ test("a restriction that is not whole and clear is left out", () => {
     assert.deepEqual(read(relation(65, "only_straight_on", [["way", 1, "from"], ["node", 3, "via"], ["way", 2, "to"], ["way", 3, "to"]])), [])
     // not for buses
     assert.deepEqual(read(relation(66, "no_left_turn", members(1, ["node", 3, "via"], 2), { except: "bus" })), [])
-    // back along the same way, on the spot
-    assert.deepEqual(read(relation(67, "no_u_turn", members(2, ["node", 3, "via"], 2))), [])
+    // back along the same way, on the spot, for anything but a U-turn
+    assert.deepEqual(read(relation(67, "no_entry", members(2, ["node", 3, "via"], 2))), [])
+})
+
+test("a no_u_turn back along the same way names the piece at the node, driven to it and from it", () => {
+    const members = (way) => [["way", way, "from"], ["node", 3, "via"], ["way", way, "to"]]
+    assert.deepEqual(read(relation(68, "no_u_turn", members(1))), [{ id: 68, kind: "no", value: "no_u_turn", from: ["1_2_2", true], via: [], to: ["1_2_2", false] }])
+    assert.deepEqual(read(relation(69, "no_u_turn", members(2))), [{ id: 69, kind: "no", value: "no_u_turn", from: ["2", false], via: [], to: ["2", true] }])
 })
 
 // ---------- the junction ----------

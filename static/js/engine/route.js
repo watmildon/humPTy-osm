@@ -2,7 +2,7 @@
 // the end way, that passes the most member stops and covers the most ways.
 //
 // Every way has two graph nodes, one for each direction of travel:
-//   { way, isStart, opposite, connectedTo, uTurnTo }
+//   { way, isStart, opposite, connectedTo, uTurnTo, uTurnChosen }
 // A node with isStart is the way entered at its first point (travelled
 // forward); the other one is the way entered at its last point. A node's
 // connectedTo lists the nodes that can be entered at the point where this node
@@ -16,8 +16,9 @@
 //     (https://github.com/watmildon/humPTy-osm/issues/11).
 //   - A roundabout is not driven all the way round.
 //   - The path turns round only on a two-way way, at an end of it where the
-//     map has a turning circle or a turn-round point was chosen (see
-//     turnPoints.js), or by driving round a loop of ways.
+//     map has a turning circle, a turning loop or a mini-roundabout with no
+//     other way to take, or a turn-round point was chosen (see turnPoints.js),
+//     or by driving round a loop of ways.
 //   - The path is no longer than MAX_PATH_LENGTH_FACTOR times all the ways.
 // Of those paths the best one is kept: see RANKING. A turn restriction is not
 // a rule: a path may break one, and is ranked lower for it (see turnRules).
@@ -68,7 +69,7 @@ const zeroPath = () => ({
 // differ. Before any of these, a path that reaches the end way is better than
 // one that does not (see searchPaths).
 //   stopsCount, almostStopsCount: the member stops passed on the kerb side, and on the other side
-//   broken: how many times the path breaks a turn restriction
+//   broken: how many times the path breaks a turn restriction, other than by a U-turn that was chosen
 //   drivenAgain: metres of way driven again in the same direction
 //   completeLength: metres of the member ways covered; length: metres driven
 //   angleSum: how much the path turns
@@ -103,8 +104,8 @@ export const selectBest = (current, other) => {
 export const buildGraph = (ways) => {
     const graph = new Map()
     for (const way of ways.values()) {
-        const start = { way, isStart: true, connectedTo: [], uTurnTo: null }
-        const end = { way, isStart: false, connectedTo: [], uTurnTo: null }
+        const start = { way, isStart: true, connectedTo: [], uTurnTo: null, uTurnChosen: Boolean(way.turn_chosen_start) }
+        const end = { way, isStart: false, connectedTo: [], uTurnTo: null, uTurnChosen: Boolean(way.turn_chosen_end) }
         start.opposite = end
         end.opposite = start
         graph.set(way.id, { start, end })
@@ -126,12 +127,13 @@ export const buildGraph = (ways) => {
         const { start, end } = graph.get(way.id)
         const closed = sameLatLng(way.latLngs[0], last(way.latLngs))
 
-        // A way may be turned on at an end where the map has a turning circle,
-        // or where a turn-round point was chosen (see turnPoints.js).
+        // A way may be turned on at an end where the map or the user has a
+        // turn-round point: a turning circle and the like, or one that was
+        // chosen (see turnPoints.js).
         // A U-turn at an end drives the way back the other way, so only a
         // two-way way may be turned on (https://github.com/watmildon/humPTy-osm/issues/36).
         // uTurnTo: the nodes that are reached that way, by driving this node
-        // after the turn.
+        // after the turn. uTurnChosen: whether the turn-round point was chosen.
         start.connectedTo = connectionsAt(way.latLngs[0])
         // U-turn at the start: also connect to ways at the end
         if (way.turn_in_place_start && way.oneway === 0) {
@@ -226,10 +228,11 @@ const stopId = (entry) => typedId(bestOf(entry.collection))
 
 // Turn restrictions, as the search reads them: Map of graph node -> the rules
 // for the path when that node is its last one,
-//   { id, only, before, next }
+//   { id, only, before, next }, or { id, uTurn: true }
 // The rule applies when the nodes before the last one are those in `before`.
 // Then the path breaks restriction `id` by going on to `next`, or, for
-// `only`, by going on to any other node.
+// `only`, by going on to any other node. A uTurn rule is broken by turning
+// round at the end of the last node's way.
 //
 // restrictions: [{ id, kind: "no" or "only", from, via, to }], see
 // turnRestrictions.js. from and to are a way and how it is driven,
@@ -249,7 +252,10 @@ const turnRules = (graph, restrictions) => {
     for (const { id, kind, from, via, to } of restrictions) {
         const nodes = [from, ...via, to].map(([wayId, forward]) => graph.get(wayId)?.[forward ? "start" : "end"] ?? null)
         if (kind === "no") {
-            if (nodes.every(Boolean)) add(nodes.at(-2), { id, only: false, before: nodes.slice(0, -2), next: last(nodes) })
+            // back along the way it came: the path has that as a U-turn (see uTurnTo)
+            if (via.length === 0 && from[0] === to[0]) {
+                if (nodes[0]) add(nodes[0], { id, uTurn: true })
+            } else if (nodes.every(Boolean)) add(nodes.at(-2), { id, only: false, before: nodes.slice(0, -2), next: last(nodes) })
         } else if (kind === "only") {
             for (let i = 0; i < nodes.length - 1 && nodes[i]; i++)
                 if (i >= Math.min(via.length, 1)) add(nodes[i], { id, only: true, before: nodes.slice(0, i), next: nodes[i + 1] })
@@ -261,6 +267,7 @@ const turnRules = (graph, restrictions) => {
 // Whether a path breaks the rule by going on to `next`. at: the index of the
 // path's last node, the one the rule is for.
 const breaksRule = (rule, path, at, next) => {
+    if (rule.uTurn) return Boolean(path[at].opposite.uTurnTo?.has(next))
     if (rule.only === (next === rule.next)) return false
     const before = rule.before
     for (let k = 1; k <= before.length; k++) if (path[at - k] !== before[before.length - k]) return false
@@ -449,7 +456,9 @@ const searchPaths = (endWayId, stopsByWay, rules, from, maxLength, only, within,
             if (drivenBackAt !== undefined) newDrivenAgain += current.way.length
 
             let newBroken = s.broken
-            for (const rule of rules.get(current) ?? []) if (breaksRule(rule, path, path.length - 1, neighbor)) newBroken++
+            // The relation or the user has said that the route turns round
+            // here: that counts for more than a restriction.
+            if (!(uTurn && exit.uTurnChosen)) for (const rule of rules.get(current) ?? []) if (breaksRule(rule, path, path.length - 1, neighbor)) newBroken++
 
             if (within && valid.path.length > 0 && cannotBeat(valid, within, newBroken, newDrivenAgain)) continue
 
@@ -610,7 +619,9 @@ export const searchRoute = (ways, startWayId, endWayId, collections, restriction
     for (const [i, node] of bestPath.path.entries())
         for (const rule of rules.get(node) ?? []) {
             const next = bestPath.path[i + 1]
-            if (next && breaksRule(rule, bestPath.path, i, next)) brokenRestrictions.push([rule.id, next.way.id])
+            if (!next || !breaksRule(rule, bestPath.path, i, next)) continue
+            // a U-turn turns into the way it came by
+            brokenRestrictions.push([rule.id, node.opposite.uTurnTo?.has(next) ? node.way.id : next.way.id])
         }
 
     // Driving a way out and back is how a bus serves a stop off its line, and
@@ -647,8 +658,8 @@ export const searchRoute = (ways, startWayId, endWayId, collections, restriction
         if (!reachedAt.some((at) => at >= out + 1 && at <= back + 1)) doubledBack.add(wayId)
     }
 
-    // A U-turn at the far end of a way (at a turning circle, or a turn-round
-    // point: see turnPoints.js) is a step to a way that starts where this one
+    // A U-turn at the far end of a way (at a turn-round point: see
+    // turnPoints.js) is a step to a way that starts where this one
     // was entered. The way is driven back to there, so it is listed again,
     // the other way round (https://github.com/watmildon/humPTy-osm/issues/18).
     const path = []

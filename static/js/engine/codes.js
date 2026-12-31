@@ -60,9 +60,9 @@ export const WARNING_RELATION_CHECK_ROUNDABOUT = "relation_check_roundabout"
 
 // The route makes a turn that a turn restriction does not allow its vehicles
 // (see turnRestrictions.js). It does so only to reach its end or a member
-// stop. Low: the route may be right and the restriction wrong, or missing its
-// exception for buses. One warning for each restriction; extra: [the
-// relation's id]; ways: the ids of the ways the route turns into against it;
+// stop, or to turn round where the relation or the user says so. Low: the
+// route may be right and the restriction wrong, or missing its exception for
+// buses. One warning for each restriction; extra: [the relation's id]; ways: the ids of the ways the route turns into against it;
 // at: where the turn is, [lat, lng].
 export const WARNING_TURN_RESTRICTION_BROKEN = "turn_restriction_broken"
 // A turn restriction is why member ways are not used: the route drives up to

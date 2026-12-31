@@ -20,7 +20,7 @@ import { HttpStatusError } from "./errors.js"
 import { bboxContains, center } from "./geo.js"
 import { batches, gatherLimited } from "./openstreetmap.js"
 import { isDrivenWay, listsWaysInOrder, mayListBothDirections, needsAllMemberWays, relationTags } from "./parentRelations.js"
-import { Overpass, ROUTABLE_HIGHWAY, ROUTABLE_HIGHWAY_DESIGNATED, TRAM_TRACK, checkUrl, collectParents, isRoutable, isRoutableMember } from "./overpass.js"
+import { Overpass, ROUTABLE_HIGHWAY, ROUTABLE_HIGHWAY_DESIGNATED, TRAM_TRACK, checkUrl, collectParents, isRoutable, isRoutableMember, turnInPlaceHighways } from "./overpass.js"
 import { parseXml } from "./xml.js"
 
 // The OSM API's XML: ids, refs and versions as numbers.
@@ -399,8 +399,9 @@ export class Postpass extends Overpass {
         }
 
         const nodeElements = [...roadNodeIds].map((n) => ({ type: "node", id: n, lat: nodes.get(n).lat, lon: nodes.get(n).lon }))
+        const turnHighways = turnInPlaceHighways(routeType)
         const turnInPlaceElements = [...roadNodeIds]
-            .filter((n) => nodes.get(n).tags?.highway === "turning_circle" && contains(cellBbs, nodes.get(n)))
+            .filter((n) => turnHighways.includes(nodes.get(n).tags?.highway) && contains(cellBbs, nodes.get(n)))
             .map((n) => ({ ...points.get(`node/${n}`) }))
 
         // Each list gets its own copies: the stop area tags are merged into them later.

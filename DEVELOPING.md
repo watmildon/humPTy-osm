@@ -93,9 +93,10 @@ The editor and its engine follow these lines:
 - **A route a bus would drive.** A way is driven twice in the same direction only to serve a
   stop, not to take in a way that was selected: such a way is reported as unused. Turn
   restrictions that hold for buses are read with the map. The route breaks one only to reach its
-  end or a member stop, and says so in a warning. A warning also says when the route drives a way
-  out and back without reaching a stop in between. A route that drives a loop several times without
-  reaching a new stop is not supported: the repeat laps are left out, with a warning.
+  end or a member stop, or to turn round where the relation or the user says so, and says so in a
+  warning. A warning also says when the route drives a way out and back without reaching a stop in
+  between. A route that drives a loop several times without reaching a new stop is not supported:
+  the repeat laps are left out, with a warning.
 - **Many kinds of route.** Left-hand traffic, `oneway=-1` and the direction tags of tram track,
   turning circles driven out and back, U-turns where the relation or the user says the route
   doubles back, roundtrips that start at one stop and end at another, and tram routes that run
